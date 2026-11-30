@@ -1,6 +1,5 @@
 #include "Animator.h"
 #include <Platform/Platform.h>
-#include <Platform/PlatformTime.h>
 #include <Platform/Logger.h>
 #include <string.h>
 

@@ -46,19 +46,16 @@ static crShaderHandle BuildSkeletonShader ( void )
 
 	// Form MVP
 	sgNodeHandle MVPHandle = sgAddFormMVP ( Graph, Model, View, Projection );
-	sgNodeHandle Mult1 = sgAddMultiplicationTyped ( Graph, sgValueType_Mat4, sgValueType_Mat4 );
-	sgNodeHandle Mult2 = sgAddMultiplicationTyped ( Graph, sgValueType_Mat4, sgValueType_Mat4 );
-	sgNodeHandle Mult3 = sgAddMultiplicationTyped ( Graph, sgValueType_Mat4, sgValueType_Vec4 );
-	sgNodeHandle Mult = sgAddMultiplication ( Graph );
-	if ( ( Mult1 == sgNodeHandle_Invalid ) || ( Mult2 == sgNodeHandle_Invalid ) || ( Mult3 == sgNodeHandle_Invalid ) )
+	sgNodeHandle Mult = sgAddMultiplicationTyped ( Graph, sgValueType_Mat4, sgValueType_Vec4 );
+	if ( ( Mult == sgNodeHandle_Invalid ) )
 		{
 		LOG_ERROR ( "Failed to add multiplication nodes" );
 		goto End;
 		}
 
-	if ( ( sgAddConnection ( Graph, Vec3ToVec4Node, 0, Mult3, 1 ) == false ) ||
-	        ( sgAddConnection ( Graph, MVPHandle, 0, Mult3, 0 ) == false ) ||
-	        ( sgAddConnection ( Graph, Mult3, 0, Position, 0 ) == false ) )
+	if ( ( sgAddConnection ( Graph, Vec3ToVec4Node, 0, Mult, 1 ) == false ) ||
+	        ( sgAddConnection ( Graph, MVPHandle, 0, Mult, 0 ) == false ) ||
+	        ( sgAddConnection ( Graph, Mult, 0, Position, 0 ) == false ) )
 		{
 		LOG_ERROR ( "Failed to add connection" );
 		goto End;
@@ -160,10 +157,6 @@ bool BuildSkeletonRenderData ( struct SkeletonRenderData *RenderData, const stru
 	RenderData->SkeletonPositions = Positions;
 	RenderData->ModelRenderData = InputModelRenderData;
 	return true;
-
-OnError:
-	DestroySkeletonRenderData ( RenderData );
-	return false;
 	}
 
 void UpdateSkeletonRenderDataWithCamera ( struct SkeletonRenderData *RenderData, const struct CameraData *Camera )

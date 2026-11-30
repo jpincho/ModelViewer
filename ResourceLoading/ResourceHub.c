@@ -75,6 +75,9 @@ static const char *Stringify_ResourceHub_Type ( const ResourceHub_Type Value )
 
 ResourceHandle ResourceHub_CreateEntry ( const ResourceHub_Type Type, const char *Name )
 	{
+	if ( Name == NULL )
+		return ResourceHandle_Invalid;
+
 	ResourceHandle ExistingEntry = ResourceHub_FindResource ( Type, Name );
 	if ( ExistingEntry != ResourceHandle_Invalid )
 		{
@@ -344,6 +347,9 @@ struct AnimationDescriptor *ResourceHub_GetAnimationDescriptor ( const ResourceH
 
 ResourceHandle ResourceHub_FindResource ( const ResourceHub_Type Type, const char *Name )
 	{
+	if ( Name == NULL )
+		return ResourceHandle_Invalid;
+
 	PointerListNode *Node = PointerList_GetFirst ( &EntriesByType[Type] );
 	while ( Node != NULL )
 		{
@@ -376,7 +382,7 @@ bool ResourceHub_BuildResource ( const ResourceHandle EntryHandle )
 			EntryData->TextureResource.TextureHandle = crCreateTexture ( EntryData->TextureResource.Descriptor );
 			EntryData->Built = ( EntryData->TextureResource.TextureHandle != crTextureHandle_Invalid );
 			LOG_DEBUG ( "Loaded texture with handle %p", EntryData->TextureResource.TextureHandle );
-			return EntryData->Built;
+			break;
 			}
 		case ResourceType_Material:
 			{
@@ -409,7 +415,7 @@ bool ResourceHub_BuildResource ( const ResourceHandle EntryHandle )
 			math_vec3_copy ( &EntryData->MaterialResource.Data.Specular, EntryData->MaterialResource.Descriptor.Specular );
 			EntryData->MaterialResource.Data.Shininess = EntryData->MaterialResource.Descriptor.Shininess;
 			EntryData->Built = true;
-			return true;
+			break;
 			}
 		case ResourceType_Mesh:
 			{
@@ -430,7 +436,7 @@ bool ResourceHub_BuildResource ( const ResourceHandle EntryHandle )
 				EntryData->MeshResource.Data.Material = *ResourceHub_GetMaterialData ( MaterialResourceHandle );
 				}
 			EntryData->Built = true;
-			return true;
+			break;
 			}
 		case ResourceType_Model:
 			{
@@ -469,7 +475,7 @@ bool ResourceHub_BuildResource ( const ResourceHandle EntryHandle )
 			EntryData->ModelResource.Data.MeshNodeTreeWorldMatrices = calloc ( EntryData->ModelResource.Data.NodeCount, sizeof ( mat4 ) );
 			ComputeMeshTreeNodeWorldMatrices ( EntryData->ModelResource.Data.NodeTree, EntryData->ModelResource.Data.NodeCount, EntryData->ModelResource.Data.MeshNodeTreeWorldMatrices );
 			EntryData->Built = true;
-			return true;
+			break;
 			}
 		case ResourceType_Shader:
 			{
@@ -495,7 +501,7 @@ bool ResourceHub_BuildResource ( const ResourceHandle EntryHandle )
 			return false;
 			}
 		}
-	return false;
+	return EntryData->Built;
 	}
 
 unsigned ResourceHub_GetResourceCountByType ( const ResourceHub_Type Type )
@@ -505,7 +511,6 @@ unsigned ResourceHub_GetResourceCountByType ( const ResourceHub_Type Type )
 
 ResourceHandle ResourceHub_GetResourceByTypeAndIndex ( const ResourceHub_Type Type, const unsigned Index )
 	{
-	unsigned IteratorIndex = 0;
 	if ( Index >= EntriesByType[Type].Count )
 		return NULL;
 	PointerListNode *NodeIterator = PointerList_GetFirst ( &EntriesByType[Type] );

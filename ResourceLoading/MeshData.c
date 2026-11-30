@@ -3,7 +3,8 @@
 
 bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struct MeshData *Data )
 	{
-	Data->BoneCount = Descriptor.BoneCount;
+	Data->BoneCount = 0;
+	Data->Bones = NULL;
 	Data->Primitive = Descriptor.Primitive;
 
 	if ( Descriptor.IndexCount != 0 )
@@ -20,7 +21,7 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 	PositionBufferDescriptor.Data = Descriptor.Positions;
 	Data->Position = crCreateShaderBuffer ( PositionBufferDescriptor );
 	if ( Data->Position == crShaderBufferHandle_Invalid )
-		return false;
+		goto OnError;
 
 	if ( Descriptor.TexCoords )
 		{
@@ -30,6 +31,8 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		TexCoordBufferDescriptor.Capacity = TexCoordBufferDescriptor.DataSize = Descriptor.VertexCount * sizeof ( vec2 );
 		TexCoordBufferDescriptor.Data = Descriptor.TexCoords;
 		Data->TexCoord = crCreateShaderBuffer ( TexCoordBufferDescriptor );
+		if ( Data->TexCoord == crShaderBufferHandle_Invalid )
+			goto OnError;
 		}
 	else
 		Data->TexCoord = crShaderBufferHandle_Invalid;
@@ -42,6 +45,8 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		NormalBufferDescriptor.Capacity = NormalBufferDescriptor.DataSize = Descriptor.VertexCount * sizeof ( vec3 );
 		NormalBufferDescriptor.Data = Descriptor.Normals;
 		Data->Normal = crCreateShaderBuffer ( NormalBufferDescriptor );
+		if ( Data->Normal == crShaderBufferHandle_Invalid )
+			goto OnError;
 		}
 	else
 		Data->Normal = crShaderBufferHandle_Invalid;
@@ -54,6 +59,8 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		ColorBufferDescriptor.Capacity = ColorBufferDescriptor.DataSize = Descriptor.VertexCount * sizeof ( vec4 );
 		ColorBufferDescriptor.Data = Descriptor.Colors;
 		Data->Color = crCreateShaderBuffer ( ColorBufferDescriptor );
+		if ( Data->Color == crShaderBufferHandle_Invalid )
+			goto OnError;
 		}
 	else
 		Data->Color = crShaderBufferHandle_Invalid;
@@ -66,6 +73,8 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		ShininessBufferDescriptor.Capacity = ShininessBufferDescriptor.DataSize = Descriptor.VertexCount * sizeof ( float );
 		ShininessBufferDescriptor.Data = Descriptor.Shininess;
 		Data->Shininess = crCreateShaderBuffer ( ShininessBufferDescriptor );
+		if ( Data->Shininess == crShaderBufferHandle_Invalid )
+			goto OnError;
 		}
 	else
 		Data->Shininess = crShaderBufferHandle_Invalid;
@@ -78,6 +87,8 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		EmissiveBufferDescriptor.Capacity = EmissiveBufferDescriptor.DataSize = Descriptor.VertexCount * sizeof ( vec4 );
 		EmissiveBufferDescriptor.Data = Descriptor.Emissive;
 		Data->Emissive = crCreateShaderBuffer ( EmissiveBufferDescriptor );
+		if ( Data->Emissive == crShaderBufferHandle_Invalid )
+			goto OnError;
 		}
 	else
 		Data->Emissive = crShaderBufferHandle_Invalid;
@@ -90,6 +101,8 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		IndexBufferDescriptor.Capacity = IndexBufferDescriptor.DataSize = Descriptor.IndexCount * sizeof ( uint32_t );
 		IndexBufferDescriptor.Data = Descriptor.Indices;
 		Data->Index = crCreateShaderBuffer ( IndexBufferDescriptor );
+		if ( Data->Index == crShaderBufferHandle_Invalid )
+			goto OnError;
 		}
 	else
 		Data->Index = crShaderBufferHandle_Invalid;
@@ -102,6 +115,8 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		TangentBufferDescriptor.Capacity = TangentBufferDescriptor.DataSize = Descriptor.VertexCount * sizeof ( vec3 );
 		TangentBufferDescriptor.Data = Descriptor.Tangents;
 		Data->Tangent = crCreateShaderBuffer ( TangentBufferDescriptor );
+		if ( Data->Tangent == crShaderBufferHandle_Invalid )
+			goto OnError;
 		}
 	else
 		Data->Tangent = crShaderBufferHandle_Invalid;
@@ -114,6 +129,8 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		BitangentBufferDescriptor.Capacity = BitangentBufferDescriptor.DataSize = Descriptor.VertexCount * sizeof ( vec3 );
 		BitangentBufferDescriptor.Data = Descriptor.Bitangents;
 		Data->Bitangent = crCreateShaderBuffer ( BitangentBufferDescriptor );
+		if ( Data->Bitangent == crShaderBufferHandle_Invalid )
+			goto OnError;
 		}
 	else
 		Data->Bitangent = crShaderBufferHandle_Invalid;
@@ -126,6 +143,8 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		BoneIndicesBufferDescriptor.Capacity = BoneIndicesBufferDescriptor.DataSize = Descriptor.VertexCount * sizeof ( uint32_t ) * MAX_WEIGHTS_PER_VERTEX;
 		BoneIndicesBufferDescriptor.Data = Descriptor.BoneIndices;
 		Data->BoneIndex = crCreateShaderBuffer ( BoneIndicesBufferDescriptor );
+		if ( Data->BoneIndex == crShaderBufferHandle_Invalid )
+			goto OnError;
 		}
 	else
 		Data->BoneIndex = crShaderBufferHandle_Invalid;
@@ -138,6 +157,8 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		BoneWeightBufferDescriptor.Capacity = BoneWeightBufferDescriptor.DataSize = Descriptor.VertexCount * sizeof ( float ) * MAX_WEIGHTS_PER_VERTEX;
 		BoneWeightBufferDescriptor.Data = Descriptor.BoneWeights;
 		Data->BoneWeight = crCreateShaderBuffer ( BoneWeightBufferDescriptor );
+		if ( Data->BoneWeight == crShaderBufferHandle_Invalid )
+			goto OnError;
 		}
 	else
 		Data->BoneWeight = crShaderBufferHandle_Invalid;
@@ -254,12 +275,12 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		Data->BoneWeightStream.StartOffset = 0;
 		Data->BoneWeightStream.Stride = sizeof ( vec4 );
 		}
-
+	
 	if ( Descriptor.BoneCount > 0 )
 		{
 		Data->Bones = ( struct MeshBone * ) malloc ( sizeof ( struct MeshBone ) * Descriptor.BoneCount );
 		if ( Data->Bones == NULL )
-			return false;
+			goto OnError;
 		for ( unsigned BoneIndex = 0; BoneIndex < Descriptor.BoneCount; ++BoneIndex )
 			CopyMeshBone ( Data->Bones + BoneIndex, Descriptor.Bones + BoneIndex );
 		}
@@ -269,6 +290,9 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 	Data->AABBox = Descriptor.AABBox;
 	Data->BoneCount = Descriptor.BoneCount;
 	return true;
+OnError:
+	DestroyMeshData ( Data );
+	return false;
 	}
 
 void DestroyMeshData ( struct MeshData *Data )
@@ -284,9 +308,10 @@ void DestroyMeshData ( struct MeshData *Data )
 	SAFE_DELETE_SHADER_BUFFER ( Data->Position );
 	SAFE_DELETE_SHADER_BUFFER ( Data->Tangent );
 	SAFE_DELETE_SHADER_BUFFER ( Data->TexCoord );
-	for ( unsigned BoneIndex = 0; BoneIndex < Data->BoneCount; ++BoneIndex )
+	if ( Data->Bones != NULL )
 		{
-		DestroyMeshBone ( Data->Bones + BoneIndex );
+		for ( unsigned BoneIndex = 0; BoneIndex < Data->BoneCount; ++BoneIndex )
+			DestroyMeshBone ( Data->Bones + BoneIndex );
 		}
 	SAFE_DEL_C ( Data->Bones );
 	memset ( Data, 0, sizeof ( struct MeshData ) );

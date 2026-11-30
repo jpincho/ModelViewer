@@ -6,7 +6,7 @@
 void LogMaterialDescriptor ( const struct MaterialDescriptor *Descriptor, const int Indentation )
 	{
 	LOG_DEBUG ( "%*sMaterial '%s'", Indentation, "", Descriptor->MaterialName );
-	LOG_DEBUG ( "%*sDiffuse %.02f %.02f %.02f", Indentation + 1, "", Descriptor->Diffuse, Descriptor->Diffuse.y, Descriptor->Diffuse.z );
+	LOG_DEBUG ( "%*sDiffuse %.02f %.02f %.02f", Indentation + 1, "", Descriptor->Diffuse.x, Descriptor->Diffuse.y, Descriptor->Diffuse.z );
 	LOG_DEBUG ( "%*sSpecular %.02f %.02f %.02f", Indentation + 1, "", Descriptor->Specular.x, Descriptor->Specular.y, Descriptor->Specular.z );
 	LOG_DEBUG ( "%*sEmissive %.02f %.02f %.02f", Indentation + 1, "", Descriptor->Emissive.x, Descriptor->Emissive.y, Descriptor->Emissive.z );
 	LOG_DEBUG ( "%*sShininess - %.02f", Indentation + 1, "", Descriptor->Shininess );
