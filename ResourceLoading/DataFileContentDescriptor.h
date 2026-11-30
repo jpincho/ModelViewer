@@ -4,18 +4,8 @@
 #include "MeshDescriptor.h"
 #include "MaterialDescriptor.h"
 #include "AnimationDescriptor.h"
-
+#include "CameraDescriptor.h"
 #include <C_CrossRenderer/Texture.h>
-
-struct CameraDescriptor
-	{
-	char *CameraName;
-	vec3 Position, Up, Front;
-	struct
-		{
-		float FOV, AspectRatio, Near, Far;
-		} PerspectiveParameters;
-	};
 
 struct DataFileContentDescriptor
 	{

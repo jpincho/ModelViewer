@@ -16,6 +16,7 @@
 #include <string.h>
 #include <stdint.h>
 #include <malloc.h>
+#include <math.h>
 
 #if defined (PLATFORM_COMPILER_GNU)
 // For fnmatch definition of FNM_CASEFOLD
@@ -283,7 +284,10 @@ static bool LoadAssimpTexture ( const struct aiTexture *AssimpTexture, crTexture
 		{
 		Descriptor->Data = calloc ( AssimpTexture->mHeight * AssimpTexture->mWidth, sizeof ( struct aiTexel ) );
 		if ( Descriptor->Data == NULL )
+			{
+			crDestroyTextureDescriptor ( Descriptor );
 			return false;
+			}
 		memcpy ( Descriptor->Data, AssimpTexture->pcData, AssimpTexture->mHeight * AssimpTexture->mWidth * sizeof ( struct aiTexel ) );
 		Descriptor->Dimensions.x = AssimpTexture->mWidth;
 		Descriptor->Dimensions.y = AssimpTexture->mHeight;
@@ -300,6 +304,7 @@ static bool LoadAssimpTexture ( const struct aiTexture *AssimpTexture, crTexture
 		if ( crLoadTextureDescriptorFromMemory ( ( void * ) AssimpTexture->pcData, ( unsigned ) AssimpTexture->mWidth, Descriptor ) == false )
 			{
 			LOG_ERROR ( "Unable to load embedded texture '%s'", Descriptor->TextureName );
+			crDestroyTextureDescriptor ( Descriptor );
 			return false;
 			}
 		}
@@ -310,6 +315,8 @@ static bool LoadAssimpTexture ( const struct aiTexture *AssimpTexture, crTexture
 static bool LoadAssimpBone ( const struct aiBone *AssimpBone, struct MeshBone *Descriptor )
 	{
 	Descriptor->BoneName = strdup ( AssimpBone->mName.data );
+	if ( Descriptor->BoneName == NULL )
+		return false;
 	Descriptor->NodeIndex = -1;
 	Translate_aiMatrix4x4 ( AssimpBone->mOffsetMatrix, &Descriptor->ModelToBoneMatrix );
 	return true;
@@ -380,17 +387,22 @@ static bool LoadAssimpMesh ( const struct aiMesh *AssimpMesh, struct MeshDescrip
 			VerticesPerFace = 1;
 			break;
 		}
-	Descriptor->Indices = calloc ( AssimpMesh->mNumFaces * VerticesPerFace, sizeof ( uint32_t ) );
-	assert ( Descriptor->Indices );
-	Descriptor->IndexCount = AssimpMesh->mNumFaces * VerticesPerFace;
+	if ( ( VerticesPerFace == 0 ) || ( ( size_t ) AssimpMesh->mNumFaces > SIZE_MAX / VerticesPerFace ) )
+		return false;
+	const size_t IndexCount = ( size_t ) AssimpMesh->mNumFaces * ( size_t ) VerticesPerFace;
+	if ( IndexCount > UINT_MAX )
+		return false;
+	Descriptor->Indices = calloc ( IndexCount, sizeof ( uint32_t ) );
+	if ( Descriptor->Indices == NULL )
+		return false;
+	Descriptor->IndexCount = ( unsigned ) IndexCount;
 	unsigned ArrayIndex = 0;
 	for ( unsigned FaceIndex = 0; FaceIndex < AssimpMesh->mNumFaces; ++FaceIndex )
 		{
+		if ( AssimpMesh->mFaces[FaceIndex].mNumIndices != VerticesPerFace )
+			return false;
 		for ( unsigned VertexIndex = 0; VertexIndex < VerticesPerFace; ++VertexIndex )
-			{
-			assert ( AssimpMesh->mFaces[FaceIndex].mNumIndices == VerticesPerFace );
 			Descriptor->Indices[ArrayIndex++] = AssimpMesh->mFaces[FaceIndex].mIndices[VertexIndex];
-			}
 		}
 
 	if ( AssimpMesh->mNumBones != 0 )
@@ -398,14 +410,23 @@ static bool LoadAssimpMesh ( const struct aiMesh *AssimpMesh, struct MeshDescrip
 		// Count maximum number of weights per vertex, and total weight. This is just a sanity verification, probably could skip this step...
 		unsigned *BoneWeightCountPerVertex = calloc ( AssimpMesh->mNumVertices, sizeof ( unsigned ) );
 		float *BoneWeightPerVertex = calloc ( AssimpMesh->mNumVertices, sizeof ( float ) );
+		if ( ( BoneWeightCountPerVertex == NULL ) || ( BoneWeightPerVertex == NULL ) )
+			{
+			SAFE_DEL_C ( BoneWeightCountPerVertex );
+			SAFE_DEL_C ( BoneWeightPerVertex );
+			return false;
+			}
 
 		for ( unsigned BoneIndex = 0; BoneIndex < AssimpMesh->mNumBones; ++BoneIndex )
 			{
 			struct aiBone *AssimpBone = AssimpMesh->mBones[BoneIndex];
 			for ( unsigned WeightIndex = 0; WeightIndex < AssimpBone->mNumWeights; ++WeightIndex )
 				{
-				BoneWeightCountPerVertex[AssimpBone->mWeights[WeightIndex].mVertexId]++;
-				BoneWeightPerVertex[AssimpBone->mWeights[WeightIndex].mVertexId] += AssimpBone->mWeights[WeightIndex].mWeight;
+				const unsigned VertexId = AssimpBone->mWeights[WeightIndex].mVertexId;
+				if ( VertexId >= AssimpMesh->mNumVertices )
+					continue;
+				BoneWeightCountPerVertex[VertexId]++;
+				BoneWeightPerVertex[VertexId] += AssimpBone->mWeights[WeightIndex].mWeight;
 				}
 			}
 
@@ -518,20 +539,103 @@ static bool LoadAssimpAnimation ( const struct aiAnimation *AssimpAnimation, str
 	return true;
 	}
 
-static bool LoadAssimpCamera ( const struct aiCamera *AssimpCamera, struct CameraDescriptor *Descriptor )
+static void TransformPointByMatrix ( const mat4 World, const vec3 Point, vec3 *Output )
 	{
+	vec4 Input, Result;
+	math_vec4_set ( &Input, Point.x, Point.y, Point.z, 1.0f );
+	math_vec4_multiply_by_mat4 ( &Result, World, Input );
+	math_vec3_from_vec4 ( Output, Result );
+	}
+
+static void TransformDirectionByMatrix ( const mat4 World, const vec3 Direction, vec3 *Output )
+	{
+	vec4 Input, Result;
+	math_vec4_set ( &Input, Direction.x, Direction.y, Direction.z, 0.0f );
+	math_vec4_multiply_by_mat4 ( &Result, World, Input );
+	math_vec3_from_vec4 ( Output, Result );
+	}
+
+// aiCamera position, up, and look-at are relative to the node of the same name.
+// mLookAt is a direction. mHorizontalFOV is the half-angle from the view axis to the side of the frame.
+// Returns false when the camera cannot be represented, without writing Descriptor.
+static bool LoadAssimpCamera ( const struct aiCamera *AssimpCamera, const struct MeshTreeNode *NodeTree, const unsigned NodeCount, struct CameraDescriptor *Descriptor )
+	{
+	if ( fabsf ( AssimpCamera->mOrthographicWidth ) > 0.0f )
+		{
+		LOG_WARNING ( "Skipping orthographic camera '%s'", AssimpCamera->mName.data );
+		return false;
+		}
+
+	const float Aspect = AssimpCamera->mAspect > 0.0f ? AssimpCamera->mAspect : 1.0f;
+	const float HalfHorizontalFOV = AssimpCamera->mHorizontalFOV;
+	if ( ( HalfHorizontalFOV <= 0.0f ) || ( HalfHorizontalFOV >= MATH_PI_2 ) )
+		{
+		LOG_WARNING ( "Skipping camera '%s' with invalid horizontal FOV %f", AssimpCamera->mName.data, HalfHorizontalFOV );
+		return false;
+		}
+
+	mat4 World;
+	const int NodeIndex = FindMeshTreeNodeByName ( NodeTree, NodeCount, AssimpCamera->mName.data );
+	if ( NodeIndex < 0 )
+		{
+		LOG_WARNING ( "Camera '%s' has no matching node; using its local vectors", AssimpCamera->mName.data );
+		math_mat4_set_identity_matrix ( &World );
+		}
+	else
+		GetMeshTreeNodeWorldMatrix ( NodeTree, NodeIndex, &World );
+
+	vec3 LocalPosition, LocalLook, LocalUp;
+	Translate_aiVector3D ( AssimpCamera->mPosition, &LocalPosition );
+	Translate_aiVector3D ( AssimpCamera->mLookAt, &LocalLook );
+	Translate_aiVector3D ( AssimpCamera->mUp, &LocalUp );
+
+	vec3 WorldPosition, WorldLook, WorldUp;
+	TransformPointByMatrix ( World, LocalPosition, &WorldPosition );
+	TransformDirectionByMatrix ( World, LocalLook, &WorldLook );
+	TransformDirectionByMatrix ( World, LocalUp, &WorldUp );
+
+	if ( math_vec3_normalize ( &WorldLook ) == false )
+		{
+		vec3 DefaultLook;
+		math_vec3_set ( &DefaultLook, 0.0f, 0.0f, 1.0f );
+		TransformDirectionByMatrix ( World, DefaultLook, &WorldLook );
+		if ( math_vec3_normalize ( &WorldLook ) == false )
+			{
+			LOG_WARNING ( "Skipping camera '%s' with a degenerate look direction", AssimpCamera->mName.data );
+			return false;
+			}
+		}
+
+	if ( math_vec3_normalize ( &WorldUp ) == false )
+		math_vec3_set ( &WorldUp, 0.0f, 1.0f, 0.0f );
+
+	vec3 Side;
+	math_vec3_cross_product_to_output ( &Side, WorldLook, WorldUp );
+	if ( math_vec3_length_squared ( Side ) < 1.0e-8f )
+		{
+		if ( fabsf ( WorldLook.y ) < 0.9f )
+			math_vec3_set ( &WorldUp, 0.0f, 1.0f, 0.0f );
+		else
+			math_vec3_set ( &WorldUp, 1.0f, 0.0f, 0.0f );
+		}
+
+	float NearPlane = AssimpCamera->mClipPlaneNear;
+	float FarPlane = AssimpCamera->mClipPlaneFar;
+	if ( NearPlane <= 0.0f )
+		NearPlane = 0.1f;
+	if ( FarPlane <= NearPlane )
+		FarPlane = NearPlane * 10000.0f;
+
 	memset ( Descriptor, 0, sizeof ( struct CameraDescriptor ) );
-
 	Descriptor->CameraName = strdup ( AssimpCamera->mName.data );
-	Translate_aiVector3D ( AssimpCamera->mPosition, &Descriptor->Position );
-	Translate_aiVector3D ( AssimpCamera->mUp, &Descriptor->Up );
-	Translate_aiVector3D ( AssimpCamera->mLookAt, &Descriptor->Front );
-	Descriptor->PerspectiveParameters.FOV = AssimpCamera->mHorizontalFOV;
-	Descriptor->PerspectiveParameters.Near = AssimpCamera->mClipPlaneNear;
-	Descriptor->PerspectiveParameters.Far = AssimpCamera->mClipPlaneFar;
-	Descriptor->PerspectiveParameters.AspectRatio = AssimpCamera->mAspect;
-
-	// Ignore mOrthographicWidth;
+	Descriptor->Position = WorldPosition;
+	Descriptor->Up = WorldUp;
+	Descriptor->Front = WorldLook;
+	Descriptor->PerspectiveParameters.FOV = 2.0f * atanf ( tanf ( HalfHorizontalFOV ) / Aspect );
+	Descriptor->PerspectiveParameters.Near = NearPlane;
+	Descriptor->PerspectiveParameters.Far = FarPlane;
+	Descriptor->PerspectiveParameters.AspectRatio = Aspect;
+	LOG_DEBUG ( "Loaded camera '%s'", Descriptor->CameraName );
 	return true;
 	}
 
@@ -579,30 +683,33 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 	if ( AssimpScene->mNumTextures != 0 )
 		{
 		LOG_DEBUG ( "Loading %u textures", AssimpScene->mNumTextures );
+		FileData->TextureCount = 0;
 		FileData->Textures = calloc ( AssimpScene->mNumTextures, sizeof ( crTextureDescriptor ) );
-		assert ( FileData->Textures );
-		FileData->TextureCount = AssimpScene->mNumTextures;
+		if ( FileData->Textures == NULL )
+			goto OnError;
 
 		for ( unsigned TextureIndex = 0; TextureIndex < AssimpScene->mNumTextures; ++TextureIndex )
 			{
 			crTextureDescriptor NewDescriptor;
 			if ( LoadAssimpTexture ( AssimpScene->mTextures[TextureIndex], &NewDescriptor ) == false )
-				continue;
+				goto OnError;
 			FileData->Textures[TextureIndex] = NewDescriptor;
+			++FileData->TextureCount;
 			}
 		}
 
 	if ( AssimpScene->mNumMaterials != 0 )
 		{
 		LOG_DEBUG ( "Loading %u materials", AssimpScene->mNumMaterials );
+		FileData->MaterialCount = 0;
 		FileData->Materials = calloc ( AssimpScene->mNumMaterials, sizeof ( struct MaterialDescriptor ) );
-		assert ( FileData->Materials );
-		FileData->MaterialCount = AssimpScene->mNumMaterials;
+		if ( FileData->Materials == NULL )
+			goto OnError;
 		for ( unsigned MaterialIndex = 0; MaterialIndex < AssimpScene->mNumMaterials; ++MaterialIndex )
 			{
 			struct MaterialDescriptor NewDescriptor;
 			if ( LoadAssimpMaterial ( AssimpScene->mMaterials[MaterialIndex], &NewDescriptor ) == false )
-				continue;
+				goto OnError;
 
 			// Check for embedded textures
 			for ( unsigned TextureTypeIterator = 0; TextureTypeIterator < ( unsigned ) MatTexType_Count; ++TextureTypeIterator )
@@ -619,20 +726,22 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 					}
 				}
 			FileData->Materials[MaterialIndex] = NewDescriptor;
+			++FileData->MaterialCount;
 			}
 		}
 
 	if ( AssimpScene->mNumMeshes != 0 )
 		{
 		LOG_DEBUG ( "Loading %u meshes", AssimpScene->mNumMeshes );
+		FileData->MeshCount = 0;
 		FileData->Meshes = calloc ( AssimpScene->mNumMeshes, sizeof ( struct MeshDescriptor ) );
-		assert ( FileData->Meshes );
-		FileData->MeshCount = AssimpScene->mNumMeshes;
+		if ( FileData->Meshes == NULL )
+			goto OnError;
 
 		for ( unsigned MeshIndex = 0; MeshIndex < AssimpScene->mNumMeshes; ++MeshIndex )
 			{
 			if ( LoadAssimpMesh ( AssimpScene->mMeshes[MeshIndex], &FileData->Meshes[MeshIndex] ) == false )
-				goto on_error;
+				goto OnError;
 
 			// Match mesh Bones to nodes
 			for ( unsigned BoneIndex = 0; BoneIndex < FileData->Meshes[MeshIndex].BoneCount; ++BoneIndex )
@@ -656,34 +765,39 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 				FileData->Meshes[MeshIndex].MaterialName = strdup ( FileData->Materials[MaterialIndex].MaterialName );
 			else
 				FileData->Meshes[MeshIndex].MaterialName = NULL;
+			++FileData->MeshCount;
 			}
 		}
 
 	if ( AssimpScene->mNumAnimations != 0 )
 		{
 		LOG_DEBUG ( "Loading %u animations", AssimpScene->mNumAnimations );
+		FileData->AnimationCount = 0;
 		FileData->Animations = calloc ( AssimpScene->mNumAnimations, sizeof ( struct AnimationDescriptor ) );
-		assert ( FileData->Animations );
-		FileData->AnimationCount = AssimpScene->mNumAnimations;
+		if ( FileData->Animations == NULL )
+			goto OnError;
 
 		for ( unsigned AnimationIndex = 0; AnimationIndex < AssimpScene->mNumAnimations; ++AnimationIndex )
 			{
 			if ( LoadAssimpAnimation ( AssimpScene->mAnimations[AnimationIndex], &FileData->Animations[AnimationIndex] ) == false )
-				goto on_error;
+				goto OnError;
+			++FileData->AnimationCount;
 			}
 		}
 
 	if ( AssimpScene->mNumCameras != 0 )
 		{
 		LOG_DEBUG ( "Loading %u cameras", AssimpScene->mNumCameras );
+		FileData->CameraCount = 0;
 		FileData->Cameras = calloc ( AssimpScene->mNumCameras, sizeof ( struct CameraDescriptor ) );
-		assert ( FileData->Cameras );
-		FileData->CameraCount = AssimpScene->mNumCameras;
+		if ( FileData->Cameras == NULL )
+			goto OnError;
 
 		for ( unsigned CameraIndex = 0; CameraIndex < AssimpScene->mNumCameras; ++CameraIndex )
 			{
-			if ( LoadAssimpCamera ( AssimpScene->mCameras[CameraIndex], &FileData->Cameras[CameraIndex] ) == false )
-				goto on_error;
+			if ( LoadAssimpCamera ( AssimpScene->mCameras[CameraIndex], FileData->NodeTree, FileData->NodeCount, &FileData->Cameras[CameraIndex] ) == false )
+				goto OnError;
+			++FileData->CameraCount;
 			}
 		}
 
@@ -691,7 +805,7 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 	aiReleaseImport ( AssimpScene );
 	return true;
 
-on_error:
+OnError:
 	LOG_ERROR ( "Error while loading '%s'", Filename );
 	DestroyDataFileContentDescriptor ( FileData );
 	if ( AssimpScene != NULL )

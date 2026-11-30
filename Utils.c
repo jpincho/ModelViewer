@@ -3,6 +3,7 @@
 #include <Platform/Logger.h>
 #include <float.h>
 #include <Platform/Misc.h>
+#include <Platform/ArrayUtils.h>
 
 scShaderDefinition BuildShaderDefinitionForMeshData ( const struct MeshData *InputMeshData )
 	{
@@ -161,6 +162,16 @@ float CalculateScaleToFit2 ( const struct AABB BBox, const float CameraDistance,
 	return max_scale == FLT_MAX ? 1.0f : max_scale;
 	}
 
+static bool DescriptorAlreadyCopied ( const struct DataFileContentDescriptor *Descriptors, const unsigned DescriptorCount, const char *Filename )
+	{
+	for ( unsigned Index = 0; Index < DescriptorCount; ++Index )
+		{
+		if ( ( Descriptors[Index].Filename != NULL ) && ( strcmp ( Descriptors[Index].Filename, Filename ) == 0 ) )
+			return true;
+		}
+	return false;
+	}
+
 static void ConvertPathSeparator ( char *Path )
 	{
 	if ( Path == NULL )
@@ -173,21 +184,27 @@ static void ConvertPathSeparator ( char *Path )
 		}
 	}
 
-ResourceHandle LoadModelFileIntoResourceHub ( const char *Filename, const char *ResourceName )
+bool LoadModelFile ( const char *Filename, struct DataFileContentDescriptor **Descriptors, unsigned *DescriptorCount )
 	{
+	*Descriptors = NULL;
+	*DescriptorCount = 0;
 	int FileIndex = ThreadedFileLoader_LoadFile ( Filename );
 	if ( FileIndex == -1 )
 		{
 		LOG_ERROR ( "ThreadedFileLoader_LoadFile failed" );
-		return ResourceHandle_Invalid;
+		return false;
 		}
 	ThreadedFileLoader_WaitUntilAllLoaded();
 	ThreadedFileLoader_State State = ThreadedFileLoader_GetFileLoadState ( FileIndex );
 	if ( State != HUB_STATE_LOADED_OK )
 		{
 		LOG_ERROR ( "ThreadedFileLoader_GetFileLoadState returned %u", State );
-		return ResourceHandle_Invalid;
+		return false;
 		}
+
+	struct DataFileContentDescriptor *OutputDescriptors = NULL;
+	size_t OutputDescriptorCount = 0;
+	size_t OutputDescriptorCapacity = 0;
 
 	char *OwningPath = alloca ( strlen ( Filename ) + 1 );
 	strcpy ( OwningPath, Filename );
@@ -197,19 +214,33 @@ ResourceHandle LoadModelFileIntoResourceHub ( const char *Filename, const char *
 
 	struct DataFileContentDescriptor *ModelFileData = ThreadedFileLoader_GetFileContentDescriptor ( FileIndex );
 	if ( ModelFileData == NULL )
-		return ResourceHandle_Invalid;
+		return false;
+
+	if ( Array_EnsureFreeSpace ( ( void ** ) &OutputDescriptors, OutputDescriptorCount, &OutputDescriptorCapacity, sizeof ( *OutputDescriptors ), 1, false ) == false )
+		{
+		DestroyDataFileContentDescriptor ( ModelFileData );
+		free ( ModelFileData );
+		goto OnError;
+		}
+	OutputDescriptors[OutputDescriptorCount] = *ModelFileData;
+	free ( ModelFileData );
+	ModelFileData = NULL;
+	++OutputDescriptorCount;
 
 	char FullTexturePath[1024];
-	// Load all external textures that are referenced..
-	for ( unsigned MaterialIndex = 0; MaterialIndex < ModelFileData->MaterialCount; ++MaterialIndex )
+
+	// Load all external textures that are referenced.. This adds the owning path to the texture names, and loads them all in the background
+	for ( unsigned MaterialIndex = 0; MaterialIndex < OutputDescriptors[0].MaterialCount; ++MaterialIndex )
 		{
 		for ( unsigned Type = 0; Type < MatTexType_Count; ++Type )
 			{
-			if ( ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName == NULL ) continue;
+			if ( OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName == NULL ) continue;
 			bool TextureIsEmbedded = false;
-			for ( unsigned TextureIndex = 0; TextureIndex < ModelFileData->TextureCount; ++TextureIndex )
+			for ( unsigned TextureIndex = 0; TextureIndex < OutputDescriptors[0].TextureCount; ++TextureIndex )
 				{
-				if ( strcmp ( ModelFileData->Textures[TextureIndex].TextureName, ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName ) == 0 ) // If this texture is an embedded texture, skip searching for it outside
+				if ( OutputDescriptors[0].Textures[TextureIndex].TextureName == NULL )
+					continue;
+				if ( strcmp ( OutputDescriptors[0].Textures[TextureIndex].TextureName, OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName ) == 0 ) // If this texture is an embedded texture, skip searching for it outside
 					{
 					TextureIsEmbedded = true;
 					break;
@@ -217,22 +248,24 @@ ResourceHandle LoadModelFileIntoResourceHub ( const char *Filename, const char *
 				}
 			if ( TextureIsEmbedded == true )
 				continue;
-			snprintf ( FullTexturePath, sizeof ( FullTexturePath ), "%s%c%s", OwningPath, PLATFORM_PATH_SEPARATOR, ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName );
+			snprintf ( FullTexturePath, sizeof ( FullTexturePath ), "%s%c%s", OwningPath, PLATFORM_PATH_SEPARATOR, OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName );
 			ConvertPathSeparator ( FullTexturePath );
 			ThreadedFileLoader_LoadFile ( FullTexturePath );
 			}
 		}
 	ThreadedFileLoader_WaitUntilAllLoaded();// TODO Wait only for these textures...
 
-	for ( unsigned MaterialIndex = 0; MaterialIndex < ModelFileData->MaterialCount; ++MaterialIndex )
+	for ( unsigned MaterialIndex = 0; MaterialIndex < OutputDescriptors[0].MaterialCount; ++MaterialIndex )
 		{
 		for ( unsigned Type = 0; Type < MatTexType_Count; ++Type )
 			{
-			if ( ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName == NULL ) continue;
+			if ( OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName == NULL ) continue;
 			bool TextureIsEmbedded = false;
-			for ( unsigned TextureIndex = 0; TextureIndex < ModelFileData->TextureCount; ++TextureIndex )
+			for ( unsigned TextureIndex = 0; TextureIndex < OutputDescriptors[0].TextureCount; ++TextureIndex )
 				{
-				if ( strcmp ( ModelFileData->Textures[TextureIndex].TextureName, ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName ) == 0 ) // If this texture is an embedded texture, skip searching for it outside
+				if ( OutputDescriptors[0].Textures[TextureIndex].TextureName == NULL )
+					continue;
+				if ( strcmp ( OutputDescriptors[0].Textures[TextureIndex].TextureName, OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName ) == 0 ) // If this texture is an embedded texture, skip searching for it outside
 					{
 					TextureIsEmbedded = true;
 					break;
@@ -241,72 +274,60 @@ ResourceHandle LoadModelFileIntoResourceHub ( const char *Filename, const char *
 			if ( TextureIsEmbedded == true )
 				continue;
 
-			snprintf ( FullTexturePath, sizeof ( FullTexturePath ), "%s%c%s", OwningPath, PLATFORM_PATH_SEPARATOR, ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName );
+			// Recreates the full path with which it was loaded
+			snprintf ( FullTexturePath, sizeof ( FullTexturePath ), "%s%c%s", OwningPath, PLATFORM_PATH_SEPARATOR, OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName );
 			ConvertPathSeparator ( FullTexturePath );
+			if ( DescriptorAlreadyCopied ( OutputDescriptors, OutputDescriptorCount, FullTexturePath ) == true )
+				continue;
 			// TODO Wait for texture finished loading here
-			int FileIndex = ThreadedFileLoader_GetResourceFileIndex ( FullTexturePath );
-			if ( FileIndex == -1 )
+			int TextureFileIndex = ThreadedFileLoader_GetResourceFileIndex ( FullTexturePath );
+			if ( TextureFileIndex == -1 )
 				{
 				LOG_ERROR ( "Unable to find loaded file '%s'", FullTexturePath );
 				continue;
 				}
-			struct DataFileContentDescriptor *TextureFileData = ThreadedFileLoader_GetFileContentDescriptor ( FileIndex );
-			if ( TextureFileData->TextureCount != 1 )
+			struct DataFileContentDescriptor *TextureFileData = ThreadedFileLoader_GetFileContentDescriptor ( TextureFileIndex );
+			if ( ( TextureFileData == NULL ) || ( TextureFileData->TextureCount == 0 ) )
 				{
-				LOG_ERROR ( "Unexpected texture count %u for file '%s'", TextureFileData->TextureCount, FullTexturePath );
+				LOG_ERROR ( "Unexpected texture count for file '%s'", FullTexturePath );
+				if ( TextureFileData != NULL )
+					{
+					DestroyDataFileContentDescriptor ( TextureFileData );
+					free ( TextureFileData );
+					}
 				continue;
 				}
+			// Restore the original texture name, before it had the full path
+			const char *MaterialTextureName = OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName;
 			for ( unsigned TextureIndex = 0; TextureIndex < TextureFileData->TextureCount; ++TextureIndex )
 				{
-				ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Texture, ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName );
-				assert ( NewResource != ResourceHandle_Invalid );
-				ResourceHub_SetTextureDescriptor ( NewResource, &TextureFileData->Textures[TextureIndex] );
+				SAFE_DEL_C ( TextureFileData->Textures[TextureIndex].TextureName );
+				if ( MaterialTextureName != NULL )
+					TextureFileData->Textures[TextureIndex].TextureName = strdup ( MaterialTextureName );
 				}
-			ThreadedFileLoader_UnloadResourceFile ( FileIndex );
+			// Add this texture to the descriptor array
+			if ( Array_EnsureFreeSpace ( ( void ** ) &OutputDescriptors, OutputDescriptorCount, &OutputDescriptorCapacity, sizeof ( *OutputDescriptors ), 1, false ) == false )
+				{
+				DestroyDataFileContentDescriptor ( TextureFileData );
+				free ( TextureFileData );
+				goto OnError;
+				}
+			OutputDescriptors[OutputDescriptorCount] = *TextureFileData;
+			memset ( TextureFileData, 0, sizeof ( *TextureFileData ) );
+			free ( TextureFileData );
+			++OutputDescriptorCount;
 			}
 		}
 
-	// Load all data referenced in the main file
-	for ( unsigned Index = 0; Index < ModelFileData->TextureCount; ++Index )
-		{
-		ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Texture, ModelFileData->Textures[Index].TextureName );
-		assert ( NewResource != ResourceHandle_Invalid );
-		ResourceHub_SetTextureDescriptor ( NewResource, &ModelFileData->Textures[Index] );
-		}
+	*Descriptors = OutputDescriptors;
+	*DescriptorCount = OutputDescriptorCount;
+	return true;
 
-	for ( unsigned Index = 0; Index < ModelFileData->MaterialCount; ++Index )
-		{
-		ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Material, ModelFileData->Materials[Index].MaterialName );
-		assert ( NewResource != ResourceHandle_Invalid );
-		ResourceHub_SetMaterialDescriptor ( NewResource, &ModelFileData->Materials[Index] );
-		}
-
-	for ( unsigned Index = 0; Index < ModelFileData->MeshCount; ++Index )
-		{
-		ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Mesh, ModelFileData->Meshes[Index].MeshName );
-		assert ( NewResource != ResourceHandle_Invalid );
-		ResourceHub_SetMeshDescriptor ( NewResource, &ModelFileData->Meshes[Index] );
-		}
-
-	for ( unsigned Index = 0; Index < ModelFileData->AnimationCount; ++Index )
-		{
-		ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Animation, ModelFileData->Animations[Index].AnimationName );
-		assert ( NewResource != ResourceHandle_Invalid );
-		ResourceHub_SetAnimationDescriptor ( NewResource, &ModelFileData->Animations[Index] );
-		}
-
-	struct ModelDescriptor NewModelDescriptor = { 0 };
-	NewModelDescriptor.MeshCount = ModelFileData->MeshCount;
-	NewModelDescriptor.Meshes = ModelFileData->Meshes;
-	NewModelDescriptor.Name = ( char * ) ResourceName;
-	NewModelDescriptor.NodeCount = ModelFileData->NodeCount;
-	NewModelDescriptor.NodeTree = ModelFileData->NodeTree;
-	CalculateModelDescriptorAABB ( &NewModelDescriptor );
-	ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Model, ResourceName );
-	assert ( NewResource != ResourceHandle_Invalid );
-	ResourceHub_SetModelDescriptor ( NewResource, &NewModelDescriptor );
-	ThreadedFileLoader_UnloadResourceFile ( FileIndex );
-	return NewResource;
+OnError:
+	for ( unsigned Index = 0; Index < OutputDescriptorCount; ++Index )
+		DestroyDataFileContentDescriptor ( &OutputDescriptors[Index] );
+	free ( OutputDescriptors );
+	return false;
 	}
 
 void AdjustToFit ( const struct AABB BBox, struct CameraData *Camera, float *Scale )

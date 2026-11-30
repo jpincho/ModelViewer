@@ -45,8 +45,12 @@ bool BuildModelRenderData ( struct ModelRenderData *RenderData, const struct Mod
 			}
 		}
 
-	// These should match, at this point
-	assert ( RenderData->MeshRenderDataCount == CurrentPosition );
+	if ( CurrentPosition == 0 )
+		{
+		DestroyModelRenderData ( RenderData );
+		return false;
+		}
+	RenderData->MeshRenderDataCount = CurrentPosition;
 
 	// Generate shaders for every mesh
 	for ( unsigned Index = 0; Index < RenderData->MeshRenderDataCount; ++Index )

@@ -2,31 +2,41 @@
 
 void DestroyDataFileContentDescriptor ( struct DataFileContentDescriptor *Descriptor )
 	{
+	SAFE_DEL_C ( Descriptor->Filename );
 	for ( unsigned index = 0; index < Descriptor->MeshCount; ++index )
 		{
 		DestroyMeshDescriptor ( &Descriptor->Meshes[index] );
 		}
+	Descriptor->MeshCount = 0;
+	SAFE_DEL_C ( Descriptor->Meshes );
 	for ( unsigned index = 0; index < Descriptor->MaterialCount; ++index )
 		{
 		DestroyMaterialDescriptor ( &Descriptor->Materials[index] );
 		}
+	Descriptor->MaterialCount = 0;
+	SAFE_DEL_C ( Descriptor->Materials );
 	for ( unsigned index = 0; index < Descriptor->TextureCount; ++index )
 		{
 		crDestroyTextureDescriptor ( &Descriptor->Textures[index] );
 		}
+	Descriptor->TextureCount = 0;
+	SAFE_DEL_C ( Descriptor->Textures );
 	for ( unsigned index = 0; index < Descriptor->NodeCount; ++index )
 		{
 		DestroyMeshTreeNode ( &Descriptor->NodeTree[index] );
 		}
+	Descriptor->NodeCount = 0;
+	SAFE_DEL_C ( Descriptor->NodeTree );
 	for ( unsigned index = 0; index < Descriptor->AnimationCount; ++index )
 		{
 		DestroyAnimationDescriptor ( &Descriptor->Animations[index] );
 		}
-	SAFE_DEL_C ( Descriptor->Meshes );
-	SAFE_DEL_C ( Descriptor->Materials );
-	SAFE_DEL_C ( Descriptor->Textures );
-	SAFE_DEL_C ( Descriptor->Filename );
-	SAFE_DEL_C ( Descriptor->NodeTree );
+	Descriptor->AnimationCount = 0;
 	SAFE_DEL_C ( Descriptor->Animations );
-	SAFE_DEL_C ( Descriptor->Filename );
+	for ( unsigned index = 0; index < Descriptor->CameraCount; ++index )
+		{
+		DestroyCameraDescriptor ( &Descriptor->Cameras[index] );
+		}
+	Descriptor->CameraCount = 0;
+	SAFE_DEL_C ( Descriptor->Cameras );
 	}
