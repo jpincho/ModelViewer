@@ -161,6 +161,18 @@ float CalculateScaleToFit2 ( const struct AABB BBox, const float CameraDistance,
 	return max_scale == FLT_MAX ? 1.0f : max_scale;
 	}
 
+static void ConvertPathSeparator ( char *Path )
+	{
+	if ( Path == NULL )
+		return;
+	char *SlashLocation = strchr ( Path, '\\' );
+	while ( SlashLocation != NULL )
+		{
+		*SlashLocation = '/';
+		SlashLocation = strchr ( Path, '\\' );
+		}
+	}
+
 ResourceHandle LoadModelFileIntoResourceHub ( const char *Filename, const char *ResourceName )
 	{
 	int FileIndex = ThreadedFileLoader_LoadFile ( Filename );
@@ -171,7 +183,7 @@ ResourceHandle LoadModelFileIntoResourceHub ( const char *Filename, const char *
 		}
 	ThreadedFileLoader_WaitUntilAllLoaded();
 	ThreadedFileLoader_State State = ThreadedFileLoader_GetFileLoadState ( FileIndex );
-	if ( State != HUD_STATE_LOADED_OK )
+	if ( State != HUB_STATE_LOADED_OK )
 		{
 		LOG_ERROR ( "ThreadedFileLoader_GetFileLoadState returned %u", State );
 		return ResourceHandle_Invalid;
@@ -206,7 +218,7 @@ ResourceHandle LoadModelFileIntoResourceHub ( const char *Filename, const char *
 			if ( TextureIsEmbedded == true )
 				continue;
 			snprintf ( FullTexturePath, sizeof ( FullTexturePath ), "%s%c%s", OwningPath, PLATFORM_PATH_SEPARATOR, ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName );
-			convert_path_separator ( FullTexturePath );
+			ConvertPathSeparator ( FullTexturePath );
 			ThreadedFileLoader_LoadFile ( FullTexturePath );
 			}
 		}
@@ -230,7 +242,7 @@ ResourceHandle LoadModelFileIntoResourceHub ( const char *Filename, const char *
 				continue;
 
 			snprintf ( FullTexturePath, sizeof ( FullTexturePath ), "%s%c%s", OwningPath, PLATFORM_PATH_SEPARATOR, ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName );
-			convert_path_separator ( FullTexturePath );
+			ConvertPathSeparator ( FullTexturePath );
 			// TODO Wait for texture finished loading here
 			int FileIndex = ThreadedFileLoader_GetResourceFileIndex ( FullTexturePath );
 			if ( FileIndex == -1 )

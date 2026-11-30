@@ -34,17 +34,13 @@ static mtx_t ResourceAccessMutex;
 static struct
 	{
 	DataFileEntry *Data;
-	unsigned Used, Capacity;
+	size_t Used, Capacity;
 	} DataFiles;
 
 static void ClearFileSlot ( const int Index )
 	{
 	if ( DataFiles.Data[Index].Descriptor != NULL )
-		{
-		DestroyDataFileContentDescriptor ( DataFiles.Data[Index].Descriptor );
-		free ( DataFiles.Data[Index].Descriptor );
 		DataFiles.Data[Index].Descriptor = NULL;
-		}
 	if ( DataFiles.Data[Index].State != HUB_STATE_EMPTY )
 		{
 		if ( DataFiles.Used > 0 )
@@ -83,7 +79,7 @@ static int LoadAssimpFileThreadFunction ( void *Param )
 	if ( LoadFileWithAssimp ( Descriptor->Filename, GetDefaultModelFileLoadOptions(), Descriptor ) == true )
 		{
 		mtx_lock ( &ResourceAccessMutex );
-		DataFiles.Data[Index].State = HUD_STATE_LOADED_OK;
+		DataFiles.Data[Index].State = HUB_STATE_LOADED_OK;
 		mtx_unlock ( &ResourceAccessMutex );
 		Result = 0;
 		}
@@ -127,19 +123,28 @@ static int LoadTextureFileThreadFunction ( void *Param )
 	int Result = -1;
 	LOG_DEBUG ( "Loading '%s'", Descriptor->Filename );
 	crTextureDescriptor *NewDescriptor = calloc ( 1, sizeof ( crTextureDescriptor ) );
-	if ( ( NewDescriptor != NULL ) && ( crLoadTextureDescriptorFromFile ( Descriptor->Filename, NewDescriptor ) == true ) )
+	if ( NewDescriptor == NULL )
+		{
+		mtx_lock ( &ResourceAccessMutex );
+		DataFiles.Data[Index].State = HUB_STATE_LOADING_ERROR;
+		free ( ThreadData );
+		mtx_unlock ( &ResourceAccessMutex );
+		return -1;
+		}
+	if ( crLoadTextureDescriptorFromFile ( Descriptor->Filename, NewDescriptor ) == true )
 		{
 		mtx_lock ( &ResourceAccessMutex );
 		Descriptor->Textures = NewDescriptor;
 		Descriptor->TextureCount = 1;
-		DataFiles.Data[Index].State = HUD_STATE_LOADED_OK;
+		DataFiles.Data[Index].State = HUB_STATE_LOADED_OK;
 		mtx_unlock ( &ResourceAccessMutex );
 		Result = 0;
 		}
 	else
 		{
-		free ( NewDescriptor );
 		mtx_lock ( &ResourceAccessMutex );
+		crDestroyTextureDescriptor ( NewDescriptor );
+		free ( NewDescriptor );
 		DataFiles.Data[Index].State = HUB_STATE_LOADING_ERROR;
 		mtx_unlock ( &ResourceAccessMutex );
 		Result = -1;
@@ -263,6 +268,8 @@ int ThreadedFileLoader_LoadFile ( const char *Filename )
 	DataFileThreadData *NewThreadData = ( DataFileThreadData * ) calloc ( 1, sizeof ( DataFileThreadData ) );
 	if ( NewThreadData == NULL )
 		{
+		DestroyDataFileContentDescriptor ( DataFiles.Data[FreeIndex].Descriptor );
+		free ( DataFiles.Data[FreeIndex].Descriptor );
 		ClearFileSlot ( FreeIndex );
 		mtx_unlock ( &ResourceAccessMutex );
 		return -1;
@@ -278,6 +285,8 @@ int ThreadedFileLoader_LoadFile ( const char *Filename )
 	if ( TaskID < 0 )
 		{
 		free ( NewThreadData );
+		DestroyDataFileContentDescriptor ( DataFiles.Data[FreeIndex].Descriptor );
+		free ( DataFiles.Data[FreeIndex].Descriptor );
 		ClearFileSlot ( FreeIndex );
 		mtx_unlock ( &ResourceAccessMutex );
 		return -1;
@@ -307,14 +316,20 @@ void ThreadedFileLoader_UnloadResourceFile ( const int Index )
 		return;
 		}
 
-	if ( ( DataFiles.Data[Index].State == HUB_STATE_QUEUED ) || ( DataFiles.Data[Index].State == HUB_STATE_LOADING ) )
+	if ( DataFiles.Data[Index].State == HUB_STATE_LOADING )
 		{
 		mtx_unlock ( &ResourceAccessMutex );
 		ThreadedFileLoader_WaitUntilAllLoaded();
 		mtx_lock ( &ResourceAccessMutex );
 		}
-	if ( ( ( unsigned ) Index < DataFiles.Capacity ) && ( DataFiles.Data[Index].State != HUB_STATE_EMPTY ) )
-		ClearFileSlot ( Index );
+
+	if ( DataFiles.Data[Index].Descriptor != NULL )
+		{
+		DestroyDataFileContentDescriptor ( DataFiles.Data[Index].Descriptor );
+		free ( DataFiles.Data[Index].Descriptor );
+		DataFiles.Data[Index].Descriptor = NULL;
+		}
+	ClearFileSlot ( Index );
 	mtx_unlock ( &ResourceAccessMutex );
 	}
 
@@ -323,11 +338,24 @@ struct DataFileContentDescriptor *ThreadedFileLoader_GetFileContentDescriptor ( 
 	if ( ( Index < 0 ) || ( ResourceLoadingThreadpool == NULL ) )
 		return NULL;
 	mtx_lock ( &ResourceAccessMutex );
-	struct DataFileContentDescriptor *Result = NULL;
-	if ( ( unsigned ) Index < DataFiles.Capacity )
-		Result = DataFiles.Data[Index].Descriptor;
+	if ( ( Index < 0 ) || ( ( unsigned ) Index >= DataFiles.Capacity ) || ( DataFiles.Data[Index].State == HUB_STATE_EMPTY ) )
+		{
+		mtx_unlock ( &ResourceAccessMutex );
+		return NULL;
+		}
+
+	if ( ( DataFiles.Data[Index].State == HUB_STATE_QUEUED ) || ( DataFiles.Data[Index].State == HUB_STATE_LOADING ) )
+		{
+		mtx_unlock ( &ResourceAccessMutex );
+		ThreadedFileLoader_WaitUntilAllLoaded();
+		mtx_lock ( &ResourceAccessMutex );
+		}
+	struct DataFileContentDescriptor *Descriptor = NULL;
+	Descriptor = DataFiles.Data[Index].Descriptor;
+	DataFiles.Data[Index].Descriptor = NULL;
+	ClearFileSlot ( Index );
 	mtx_unlock ( &ResourceAccessMutex );
-	return Result;
+	return Descriptor;
 	}
 
 ThreadedFileLoader_State ThreadedFileLoader_GetFileLoadState ( const int Index )
@@ -346,5 +374,5 @@ bool ThreadedFileLoader_WaitUntilAllLoaded ( void )
 	{
 	if ( ResourceLoadingThreadpool == NULL )
 		return false;
-	return ThreadPool_WaitForAllTasks ( ResourceLoadingThreadpool );
+	return ThreadPool_WaitForAllTasks ( ResourceLoadingThreadpool, 0 );
 	}
