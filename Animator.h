@@ -1,6 +1,7 @@
 #pragma once
 #include "ResourceLoading/AnimationDescriptor.h"
 #include "ResourceLoading/MeshDescriptor.h"
+#include "ResourceLoading/MeshTreeNode.h"
 
 struct AnimatorData
 	{

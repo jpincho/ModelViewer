@@ -54,32 +54,6 @@ void DestroyModelDescriptor ( struct ModelDescriptor *Descriptor )
 	Descriptor->NodeCount = 0;
 	}
 
-void ComputeMeshTreeNodeWorldMatrices ( const struct MeshTreeNode *NodeTree, const unsigned NodeCount, mat4 *WorldMatrices )
-	{
-	for ( unsigned Index = 0; Index < NodeCount; ++Index )
-		{
-		const int Parent = NodeTree[Index].ParentNode;
-		if ( Parent < 0 )
-			math_mat4_copy ( &WorldMatrices[Index], NodeTree[Index].DefaultTransformationMatrix );
-		else if ( ( unsigned ) Parent < Index )
-			math_mat4_multiply ( &WorldMatrices[Index], WorldMatrices[Parent], NodeTree[Index].DefaultTransformationMatrix );
-		else
-			{
-			mat4 Accumulated;
-			math_mat4_copy ( &Accumulated, NodeTree[Index].DefaultTransformationMatrix );
-			int Walk = Parent;
-			while ( Walk >= 0 )
-				{
-				mat4 Combined;
-				math_mat4_multiply ( &Combined, NodeTree[Walk].DefaultTransformationMatrix, Accumulated );
-				math_mat4_copy ( &Accumulated, Combined );
-				Walk = NodeTree[Walk].ParentNode;
-				}
-			math_mat4_copy ( &WorldMatrices[Index], Accumulated );
-			}
-		}
-	}
-
 void CalculateModelDescriptorAABB ( struct ModelDescriptor *Descriptor )
 	{
 	AABB_InitEmpty ( &Descriptor->AABBox );
@@ -87,7 +61,9 @@ void CalculateModelDescriptorAABB ( struct ModelDescriptor *Descriptor )
 		return;
 
 	// Calculate the bounding boxes for all the nodes in this model, using the tree and the matrices
-	mat4 *NodeWorldMatrices = alloca ( Descriptor->NodeCount * sizeof ( mat4 ) );
+	mat4 *NodeWorldMatrices = malloc ( Descriptor->NodeCount * sizeof ( mat4 ) );
+	if ( NodeWorldMatrices == NULL )
+		return;
 	ComputeMeshTreeNodeWorldMatrices ( Descriptor->NodeTree, Descriptor->NodeCount, NodeWorldMatrices );
 	for ( unsigned NodeIndex = 0; NodeIndex < Descriptor->NodeCount; ++NodeIndex )
 		{
@@ -101,4 +77,5 @@ void CalculateModelDescriptorAABB ( struct ModelDescriptor *Descriptor )
 			AABB_Join ( &Descriptor->AABBox, &Descriptor->AABBox, &TransformedBox );
 			}
 		}
+	free ( NodeWorldMatrices );
 	}

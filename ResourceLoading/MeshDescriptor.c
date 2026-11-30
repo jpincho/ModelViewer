@@ -143,39 +143,3 @@ void DestroyMeshDescriptor ( struct MeshDescriptor *Descriptor )
 	SAFE_DEL_C ( Descriptor->MeshName );
 	SAFE_DEL_C ( Descriptor->MaterialName );
 	}
-
-void CopyMeshTreeNode ( struct MeshTreeNode *Output, const struct MeshTreeNode *Input )
-	{
-	memcpy ( Output, Input, sizeof ( struct MeshTreeNode ) );
-	Output->NodeName = Input->NodeName ? strdup ( Input->NodeName ) : NULL;
-	if ( Input->ChildNodeCount != 0 )
-		{
-		Output->ChildNodes = malloc ( sizeof ( int ) * Input->ChildNodeCount );
-		ASSERT_FAIL ( Output->ChildNodes != NULL );
-		memcpy ( Output->ChildNodes, Input->ChildNodes, sizeof ( int ) * Input->ChildNodeCount );
-		}
-	if ( Input->MeshIndexCount )
-		{
-		Output->MeshIndices = malloc ( sizeof ( uint32_t ) * Input->MeshIndexCount );
-		ASSERT_FAIL ( Output->MeshIndices != NULL );
-		memcpy ( Output->MeshIndices, Input->MeshIndices, sizeof ( uint32_t ) * Input->MeshIndexCount );
-		}
-	}
-
-void DestroyMeshTreeNode ( struct MeshTreeNode *node )
-	{
-	SAFE_DEL_C ( node->ChildNodes );
-	SAFE_DEL_C ( node->MeshIndices );
-	SAFE_DEL_C ( node->NodeName );
-	}
-
-void LogMeshTreeNode ( struct MeshTreeNode *NodeTree, const unsigned NodeIndex, const unsigned Depth )
-	{
-	for ( unsigned index = 0; index < Depth; ++index )
-		printf ( "  " );
-	printf ( "Node '%s' (parent %d) with %u meshes and %u children\n", NodeTree[NodeIndex].NodeName, NodeTree[NodeIndex].ParentNode, NodeTree[NodeIndex].MeshIndexCount, NodeTree[NodeIndex].ChildNodeCount );
-	for ( unsigned child_index = 0; child_index < NodeTree[NodeIndex].ChildNodeCount; ++child_index )
-		{
-		LogMeshTreeNode ( NodeTree, NodeTree[NodeIndex].ChildNodes[child_index], Depth + 1 );
-		}
-	}
