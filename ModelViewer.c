@@ -12,7 +12,6 @@
 #include "Utils.h"
 #include "ModelRenderData.h"
 #include "SkeletonRenderData.h"
-#include "ModelViewer.h"
 
 static struct
 	{
@@ -42,13 +41,19 @@ static struct
 #define TEST_FILENAME "/home/jpincho/Programming/External/Cathedral/TutorialCathedral.fbx"
 
 static bool LoadScene ( const char *Filename );
+static void AutoFit ( void );
 
-void ResetCurrentCamera ( void )
+static void ResetCurrentCamera ( void )
 	{
 	if ( ModelViewerData.CameraCount == 0 )
 		return;
+
 	BuildCameraDataFromDescriptor ( ModelViewerData.Cameras[ModelViewerData.CurrentCameraIndex], &ModelViewerData.MainCamera );
 	ModelViewerData.MainCamera.Transform.CachedValues.Dirty = true;
+	if ( ( ModelViewerData.CurrentCameraIndex == ModelViewerData.CameraCount - 1 ) && ( ModelViewerData.Options.AutoFit ) )
+		AutoFit();
+	else
+		UpdateModelRenderDataWithTransform ( &ModelViewerData.ModelRenderData, &ModelViewerData.BaseTransform, 1.0f );
 	}
 
 static bool ClientAreaAspectRatio ( float *AspectRatio )
@@ -88,15 +93,13 @@ static void SetCurrentCameraIndex ( const unsigned Index )
 	{
 	if ( Index >= ModelViewerData.CameraCount )
 		return;
+
 	ModelViewerData.CurrentCameraIndex = Index;
-	BuildCameraDataFromDescriptor ( ModelViewerData.Cameras[ModelViewerData.CurrentCameraIndex], &ModelViewerData.MainCamera );
-	ModelViewerData.MainCamera.Transform.CachedValues.Dirty = true;
 	LOG_DEBUG ( "Camera set to index %u ('%s')", ModelViewerData.CurrentCameraIndex, ModelViewerData.Cameras[ModelViewerData.CurrentCameraIndex].CameraName != NULL ? ModelViewerData.Cameras[ModelViewerData.CurrentCameraIndex].CameraName : "" );
-	if ( ModelViewerData.Options.AutoFit )
-		AutoFit();
+	ResetCurrentCamera();
 	}
 
-void ToggleWireframe ( void )
+static void ToggleWireframe ( void )
 	{
 	ModelViewerData.Options.Wireframe = !ModelViewerData.Options.Wireframe;
 	for ( unsigned Index = 0; Index < ModelViewerData.ModelRenderData.MeshRenderDataCount; ++Index )
@@ -110,13 +113,23 @@ void ToggleWireframe ( void )
 	LOG_DEBUG ( "Wireframe: %d", ModelViewerData.Options.Wireframe );
 	}
 
-void ToggleSkeleton ( void )
+static void ToggleSkeleton ( void )
 	{
 	ModelViewerData.Options.ShowSkeleton = !ModelViewerData.Options.ShowSkeleton;
 	LOG_DEBUG ( "ShowSkeleton: %d", ModelViewerData.Options.ShowSkeleton );
 	}
 
-void AutoFit ( void )
+static void ToggleAutoFit ( void )
+	{
+	ModelViewerData.Options.AutoFit = !ModelViewerData.Options.AutoFit;
+	LOG_DEBUG ( "AutoFit: %d", ModelViewerData.Options.AutoFit );
+	if ( ModelViewerData.CurrentCameraIndex == ModelViewerData.CameraCount - 1 )
+		{
+		ResetCurrentCamera();
+		}
+	}
+
+static void AutoFit ( void )
 	{
 	float Scale = 1.0f;
 	AdjustToFit ( ModelViewerData.ModelRenderData.OriginalModelData->AABBox, &ModelViewerData.MainCamera, &Scale );
@@ -156,6 +169,12 @@ static void KeyStateChanged_Callback ( const crWindowHandle Handle, const crKeyC
 			if ( ( State == true ) && ( F3Pressed == false ) && ( ModelViewerData.CameraCount != 0 ) )
 				SetCurrentCameraIndex ( ( ModelViewerData.CurrentCameraIndex + 1 ) % ModelViewerData.CameraCount );
 			F3Pressed = State;
+			break;
+			}
+		case crKeyCode_F4:
+			{
+			if ( ( State == true ) && ( ModelViewerData.CameraCount != 0 ) )
+				ToggleAutoFit();
 			break;
 			}
 		case crKeyCode_LeftControl:
@@ -321,7 +340,7 @@ static bool LoadScene ( const char *Filename )
 		goto OnError;
 		}
 
-	if ( ( DescriptorCount == 0 ) || ( Descriptors[0].NodeCount == 0 ) || ( Descriptors[0].MeshCount == 0 ) )
+	if ( ( DescriptorCount == 0 ) || ( Descriptors[0].NodeTree.NodeCount == 0 ) || ( Descriptors[0].MeshCount == 0 ) )
 		{
 		LOG_ERROR ( "Missing data in loaded model file" );
 		goto OnError;
@@ -332,8 +351,9 @@ static bool LoadScene ( const char *Filename )
 	NewModelDescriptor.MeshCount = Descriptors[0].MeshCount;
 	NewModelDescriptor.Meshes = Descriptors[0].Meshes;
 	NewModelDescriptor.Name = ( char * ) Descriptors[0].Filename;
-	NewModelDescriptor.NodeCount = Descriptors[0].NodeCount;
 	NewModelDescriptor.NodeTree = Descriptors[0].NodeTree;
+	NewModelDescriptor.MeshNodePairs = Descriptors[0].MeshNodePairs;
+	NewModelDescriptor.MeshNodePairCount = Descriptors[0].MeshNodePairCount;
 	CalculateModelDescriptorAABB ( &NewModelDescriptor );
 	ResourceHandle ModelResourceHandle = ResourceHub_CreateEntry ( ResourceType_Model, Descriptors[0].Filename );
 	assert ( ModelResourceHandle != ResourceHandle_Invalid );

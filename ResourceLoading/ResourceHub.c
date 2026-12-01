@@ -465,15 +465,17 @@ bool ResourceHub_BuildResource ( const ResourceHandle EntryHandle )
 				}
 			EntryData->ModelResource.Data.MeshCount = EntryData->ModelResource.Descriptor.MeshCount;
 
-			EntryData->ModelResource.Data.NodeTree = calloc ( EntryData->ModelResource.Descriptor.NodeCount, sizeof ( struct MeshTreeNode ) );
-			for ( unsigned Index = 0; Index < EntryData->ModelResource.Descriptor.NodeCount; ++Index )
+			NodeTree_Copy ( &EntryData->ModelResource.Data.NodeTree, &EntryData->ModelResource.Descriptor.NodeTree );
+			EntryData->ModelResource.Data.MeshNodePairCount = EntryData->ModelResource.Descriptor.MeshNodePairCount;
+			if ( EntryData->ModelResource.Descriptor.MeshNodePairCount != 0 )
 				{
-				CopyMeshTreeNode ( &EntryData->ModelResource.Data.NodeTree[Index], &EntryData->ModelResource.Descriptor.NodeTree[Index] );
+				EntryData->ModelResource.Data.MeshNodePairs = malloc ( EntryData->ModelResource.Descriptor.MeshNodePairCount * sizeof ( struct MeshNodePair ) );
+				if ( EntryData->ModelResource.Data.MeshNodePairs == NULL )
+					return false;
+				memcpy ( EntryData->ModelResource.Data.MeshNodePairs, EntryData->ModelResource.Descriptor.MeshNodePairs, EntryData->ModelResource.Descriptor.MeshNodePairCount * sizeof ( struct MeshNodePair ) );
 				}
-			EntryData->ModelResource.Data.NodeCount = EntryData->ModelResource.Descriptor.NodeCount;
+			
 			EntryData->ModelResource.Data.AABBox = EntryData->ModelResource.Descriptor.AABBox;
-			EntryData->ModelResource.Data.MeshNodeTreeWorldMatrices = calloc ( EntryData->ModelResource.Data.NodeCount, sizeof ( mat4 ) );
-			ComputeMeshTreeNodeWorldMatrices ( EntryData->ModelResource.Data.NodeTree, EntryData->ModelResource.Data.NodeCount, EntryData->ModelResource.Data.MeshNodeTreeWorldMatrices );
 			EntryData->Built = true;
 			break;
 			}

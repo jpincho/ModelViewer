@@ -9,72 +9,41 @@ bool BuildModelRenderData ( struct ModelRenderData *RenderData, const struct Mod
 	DestroyModelRenderData ( RenderData );
 
 	// first, count how many meshes I have to draw ( even if there are multiple instances of the same )
-	unsigned TotalMeshCount = 0;
-	for ( unsigned NodeIndex = 0; NodeIndex < InputModelData->NodeCount; ++NodeIndex )
-		TotalMeshCount += InputModelData->NodeTree[NodeIndex].MeshIndexCount;
-
+	unsigned TotalMeshCount = InputModelData->MeshNodePairCount;
 	if ( TotalMeshCount == 0 )
 		return false;
 
 	// Ok, now allocate all the render commands to account for these meshes
 	RenderData->MeshRenderDataCount = TotalMeshCount;
 	RenderData->MeshRenderData = calloc ( TotalMeshCount, sizeof ( struct MeshRenderData ) );
-	RenderData->NodeIndices = calloc ( TotalMeshCount, sizeof ( unsigned ) );
-	RenderData->MeshIndices = calloc ( TotalMeshCount, sizeof ( unsigned ) );
-	if ( ( RenderData->MeshRenderData == NULL ) || ( RenderData->NodeIndices == NULL ) || ( RenderData->MeshIndices == NULL ) )
+	if ( RenderData->MeshRenderData == NULL )
 		{
 		DestroyModelRenderData ( RenderData );
 		return false;
 		}
-
-	// Iterate again, filling the MeshIndices array, specifying which mesh each render command refers to
-	unsigned CurrentPosition = 0;
-	for ( unsigned NodeIndex = 0; NodeIndex < InputModelData->NodeCount; ++NodeIndex )
-		{
-		for ( unsigned MeshIndex = 0; MeshIndex < InputModelData->NodeTree[NodeIndex].MeshIndexCount; ++MeshIndex )
-			{
-			const unsigned MeshArrayIndex = InputModelData->NodeTree[NodeIndex].MeshIndices[MeshIndex];
-			if ( MeshArrayIndex >= InputModelData->MeshCount )
-				{
-				LOG_ERROR ( "Node '%s' references invalid mesh index %u", InputModelData->NodeTree[NodeIndex].NodeName, MeshArrayIndex );
-				continue;
-				}
-			RenderData->MeshIndices[CurrentPosition] = MeshArrayIndex;
-			RenderData->NodeIndices[CurrentPosition] = NodeIndex;
-			++CurrentPosition;
-			}
-		}
-
-	if ( CurrentPosition == 0 )
-		{
-		DestroyModelRenderData ( RenderData );
-		return false;
-		}
-	RenderData->MeshRenderDataCount = CurrentPosition;
 
 	// Generate shaders for every mesh
 	for ( unsigned Index = 0; Index < RenderData->MeshRenderDataCount; ++Index )
 		{
-		RenderData->MeshRenderData[Index].OriginalMeshData = InputModelData->Meshes + RenderData->MeshIndices[Index];
-		scShaderDefinition ShaderDefs = BuildShaderDefinitionForMeshData ( InputModelData->Meshes + RenderData->MeshIndices[Index] );
+		RenderData->MeshRenderData[Index].OriginalMeshData = InputModelData->Meshes + InputModelData->MeshNodePairs[Index].MeshIndex;
+		scShaderDefinition ShaderDefs = BuildShaderDefinitionForMeshData ( RenderData->MeshRenderData[Index].OriginalMeshData );
 		ShaderDefs.LightModel = scLightModel_Off;
 		crShaderHandle Shader = scAssembleShader ( ShaderDefs );
 		if ( Shader == crShaderHandle_Invalid )
 			{
-			LOG_ERROR ( "Unable to assemble shader for mesh %u", RenderData->MeshIndices[Index] );
+			LOG_ERROR ( "Unable to assemble shader for mesh %u", InputModelData->MeshNodePairs[Index].MeshIndex );
 			goto OnError;
 			}
 
-		RenderData->NodeIndices[Index] = RenderData->NodeIndices[Index];
 		crSetRenderCommandShader ( &RenderData->MeshRenderData[Index].Command, Shader );
-		if ( BuildRenderCommandForMeshData ( &RenderData->MeshRenderData[Index].Command, InputModelData->Meshes + RenderData->MeshIndices[Index], Shader ) == false )
+		if ( BuildRenderCommandForMeshData ( &RenderData->MeshRenderData[Index].Command, RenderData->MeshRenderData[Index].OriginalMeshData, Shader ) == false )
 			{
-			LOG_ERROR ( "Unable to build render command for mesh %u", RenderData->MeshIndices[Index] );
+			LOG_ERROR ( "Unable to build render command for mesh %u", InputModelData->MeshNodePairs[Index].MeshIndex );
 			goto OnError;
 			}
 
 		// If this mesh has bones, create a shader buffer for them
-		if ( InputModelData->Meshes[RenderData->MeshIndices[Index]].BoneCount != 0 )
+		if ( RenderData->MeshRenderData[Index].OriginalMeshData->BoneCount != 0 )
 			{
 			const unsigned BoneCount = ShaderDefs.BoneCount;
 
@@ -87,7 +56,7 @@ bool BuildModelRenderData ( struct ModelRenderData *RenderData, const struct Mod
 			RenderData->MeshRenderData[Index].BoneShaderBuffer = crCreateShaderBuffer ( Descriptor );
 			if ( RenderData->MeshRenderData[Index].BoneShaderBuffer == crShaderBufferHandle_Invalid )
 				{
-				LOG_ERROR ( "Unable to create bone shader buffer for mesh %u", RenderData->MeshIndices[Index] );
+				LOG_ERROR ( "Unable to create bone shader buffer for mesh %u", InputModelData->MeshNodePairs[Index].MeshIndex );
 				goto OnError;
 				}
 			RenderData->MeshRenderData[Index].BoneCount = BoneCount;
@@ -132,18 +101,18 @@ static void WriteCommandModelMatrix ( crRenderCommand *Command, const mat4 Model
 // Unskinned draws follow the animated node world, which includes animated ancestors.
 static void UpdateCommandModelMatrices ( struct ModelRenderData *RenderData )
 	{
-	if ( ( RenderData->OriginalModelData == NULL ) || ( RenderData->MeshRenderDataCount == 0 ) || ( RenderData->OriginalModelData->NodeCount == 0 ) )
+	if ( ( RenderData->OriginalModelData == NULL ) || ( RenderData->MeshRenderDataCount == 0 ) || ( RenderData->OriginalModelData->NodeTree.NodeCount == 0 ) )
 		return;
 
 	const bool UseAnimatedNodes = RenderData->Animator.OutputData.NodeMatrices != NULL;
 	for ( unsigned Index = 0; Index < RenderData->MeshRenderDataCount; ++Index )
 		{
-		const unsigned NodeIndex = RenderData->NodeIndices[Index];
-		if ( NodeIndex >= RenderData->OriginalModelData->NodeCount )
+		const unsigned NodeIndex = RenderData->OriginalModelData->MeshNodePairs[Index].NodeIndex;
+		if ( NodeIndex >= RenderData->OriginalModelData->NodeTree.NodeCount )
 			continue;
 
-		const mat4 *NodeWorld = &RenderData->OriginalModelData->MeshNodeTreeWorldMatrices[NodeIndex];
-		if ( ( UseAnimatedNodes ) && ( MeshIsSkinned ( &RenderData->MeshRenderData[Index] ) == false ) && ( NodeIndex < RenderData->Animator.InputData.NodeCount ) )
+		const mat4 *NodeWorld = &RenderData->OriginalModelData->NodeTree.NodeWorldMatrices[NodeIndex];
+		if ( ( UseAnimatedNodes ) && ( MeshIsSkinned ( &RenderData->MeshRenderData[Index] ) == false ) && ( RenderData->Animator.InputData.NodeTree != NULL ) && ( NodeIndex < RenderData->Animator.InputData.NodeTree->NodeCount ) )
 			NodeWorld = &RenderData->Animator.OutputData.NodeMatrices[NodeIndex];
 
 		mat4 ModelMatrix;
@@ -178,7 +147,6 @@ void UpdateModelRenderDataWithCamera ( const struct ModelRenderData *RenderData,
 	UpdateCameraMatrices ( Camera );
 	for ( unsigned Index = 0; Index < RenderData->MeshRenderDataCount; ++Index )
 		{
-		const unsigned NodeIndex = RenderData->NodeIndices[Index];
 		crRenderCommand *Command = &RenderData->MeshRenderData[Index].Command;
 		crSetRenderCommandUniformMatrix4Value ( Command, crGetShaderUniformHandle ( Command->Shader, "u_ViewMatrix" ), Camera->CachedValues.ViewMatrix );
 		crSetRenderCommandUniformMatrix4Value ( Command, crGetShaderUniformHandle ( Command->Shader, "u_ProjectionMatrix" ), Camera->CachedValues.ProjectionMatrix );
@@ -187,7 +155,7 @@ void UpdateModelRenderDataWithCamera ( const struct ModelRenderData *RenderData,
 
 bool SetModelRenderDataAnimation ( struct ModelRenderData *RenderData, struct AnimationDescriptor *Animation )
 	{
-	if ( SetupAnimator ( &RenderData->Animator, Animation, RenderData->OriginalModelData->NodeTree, RenderData->OriginalModelData->NodeCount ) == false )
+	if ( SetupAnimator ( &RenderData->Animator, Animation, &RenderData->OriginalModelData->NodeTree ) == false )
 		return false;
 	RenderData->OriginalAnimationDescriptor = Animation;
 	SetTime ( &RenderData->Animator, 0.0f );
@@ -202,7 +170,7 @@ void UpdateModelRenderDataWithAnimationTime ( struct ModelRenderData *RenderData
 	SetTime ( &RenderData->Animator, Time );
 
 	const struct ModelData *ModelData = RenderData->OriginalModelData;
-	if ( ( ModelData == NULL ) || ( ModelData->NodeCount == 0 ) )
+	if ( ( ModelData == NULL ) || ( ModelData->NodeTree.NodeCount == 0 ) )
 		return;
 
 	for ( unsigned CommandIndex = 0; CommandIndex < RenderData->MeshRenderDataCount; ++CommandIndex )
@@ -211,8 +179,8 @@ void UpdateModelRenderDataWithAnimationTime ( struct ModelRenderData *RenderData
 		if ( ( MeshData->BoneCount == 0 ) || ( MeshData->OriginalMeshData->Bones == NULL ) )
 			continue;
 
-		const unsigned NodeIndex = RenderData->NodeIndices[CommandIndex];
-		if ( NodeIndex >= ModelData->NodeCount )
+		const unsigned NodeIndex = ModelData->MeshNodePairs[CommandIndex].NodeIndex;
+		if ( NodeIndex >= ModelData->NodeTree.NodeCount )
 			continue;
 
 		mat4 *BoneMatrices = crMapShaderBuffer ( MeshData->BoneShaderBuffer, crShaderBufferMapAccessType_WriteOnly );
@@ -223,7 +191,7 @@ void UpdateModelRenderDataWithAnimationTime ( struct ModelRenderData *RenderData
 			}
 		FillBoneMatricesWithAnimator ( &RenderData->Animator, BoneMatrices, MeshData->BoneCount,
 		                               MeshData->OriginalMeshData->Bones, MeshData->OriginalMeshData->BoneCount,
-		                               RenderData->OriginalModelData->MeshNodeTreeWorldMatrices[NodeIndex] );
+		                               RenderData->OriginalModelData->NodeTree.NodeWorldMatrices[NodeIndex] );
 
 		crUnmapShaderBuffer ( MeshData->BoneShaderBuffer );
 		}
@@ -243,8 +211,6 @@ void DestroyModelRenderData ( struct ModelRenderData *RenderData )
 			}
 		}
 	SAFE_DEL_C ( RenderData->MeshRenderData );
-	SAFE_DEL_C ( RenderData->NodeIndices );
-	SAFE_DEL_C ( RenderData->MeshIndices );
 	FreeAnimator ( &RenderData->Animator );
 	memset ( RenderData, 0, sizeof ( struct ModelRenderData ) );
 	}

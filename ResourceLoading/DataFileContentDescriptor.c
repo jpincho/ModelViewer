@@ -21,12 +21,9 @@ void DestroyDataFileContentDescriptor ( struct DataFileContentDescriptor *Descri
 		}
 	Descriptor->TextureCount = 0;
 	SAFE_DEL_C ( Descriptor->Textures );
-	for ( unsigned index = 0; index < Descriptor->NodeCount; ++index )
-		{
-		DestroyMeshTreeNode ( &Descriptor->NodeTree[index] );
-		}
-	Descriptor->NodeCount = 0;
-	SAFE_DEL_C ( Descriptor->NodeTree );
+	NodeTree_Destroy ( &Descriptor->NodeTree );
+	SAFE_DEL_C ( Descriptor->MeshNodePairs );
+	Descriptor->MeshNodePairCount = 0;
 	for ( unsigned index = 0; index < Descriptor->AnimationCount; ++index )
 		{
 		DestroyAnimationDescriptor ( &Descriptor->Animations[index] );

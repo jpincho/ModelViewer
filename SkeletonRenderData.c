@@ -104,7 +104,7 @@ bool BuildSkeletonRenderData ( struct SkeletonRenderData *RenderData, const stru
 	DestroySkeletonRenderData ( RenderData );
 
 	// I need at least 2 nodes to make a bone
-	if ( InputModelRenderData->OriginalModelData->NodeCount < 2 )
+	if ( InputModelRenderData->OriginalModelData->NodeTree.NodeCount < 2 )
 		return true;
 	crShaderHandle SkeletonShader = BuildSkeletonShader();
 	if ( SkeletonShader == crShaderHandle_Invalid )
@@ -113,7 +113,7 @@ bool BuildSkeletonRenderData ( struct SkeletonRenderData *RenderData, const stru
 		return false;
 		}
 
-	const unsigned VertexCount = ( InputModelRenderData->OriginalModelData->NodeCount ) * 2;
+	const unsigned VertexCount = InputModelRenderData->OriginalModelData->NodeTree.NodeCount * 2;
 	crShaderBufferDescriptor BufferDescriptor = { 0 };
 	BufferDescriptor.AccessType = crShaderBufferAccessType_Dynamic;
 	BufferDescriptor.BufferType = crShaderBufferType_Array;
@@ -173,20 +173,24 @@ void UpdateSkeletonRenderData ( struct SkeletonRenderData *RenderData )
 	if ( ( RenderData == NULL ) || ( RenderData->ModelRenderData == NULL ) || ( RenderData->SkeletonPositions == crShaderBufferHandle_Invalid ) )
 		return;
 
-	if ( ( RenderData->ModelRenderData->OriginalModelData == NULL ) || ( RenderData->ModelRenderData->OriginalModelData->NodeCount == 0 ) || ( RenderData->ModelRenderData->OriginalModelData->NodeTree == NULL ) )
+	if ( ( RenderData->ModelRenderData->OriginalModelData == NULL ) || ( RenderData->ModelRenderData->OriginalModelData->NodeTree.NodeCount == 0 ) || ( RenderData->ModelRenderData->OriginalModelData->NodeTree.Nodes == NULL ) )
 		return;
+	const struct NodeTree *NodeTree = &RenderData->ModelRenderData->OriginalModelData->NodeTree;
 
 	mat4 *WorldMatrices = NULL;
 	const bool UseAnimatedNodes = ( RenderData->ModelRenderData->Animator.OutputData.NodeMatrices != NULL ) &&
-	                              ( RenderData->ModelRenderData->Animator.InputData.NodeCount == RenderData->ModelRenderData->OriginalModelData->NodeCount );
+	                              ( RenderData->ModelRenderData->Animator.InputData.NodeTree != NULL ) &&
+	                              ( RenderData->ModelRenderData->Animator.InputData.NodeTree->NodeCount == NodeTree->NodeCount );
 	if ( UseAnimatedNodes )
 		{
 		WorldMatrices = RenderData->ModelRenderData->Animator.OutputData.NodeMatrices;
 		}
 	else
 		{
-		WorldMatrices = RenderData->ModelRenderData->OriginalModelData->MeshNodeTreeWorldMatrices;
+		WorldMatrices = NodeTree->NodeWorldMatrices;
 		}
+	if ( WorldMatrices == NULL )
+		return;
 
 	vec3 *Positions = crMapShaderBuffer ( RenderData->SkeletonPositions, crShaderBufferMapAccessType_WriteOnly );
 	if ( Positions == NULL )
@@ -197,11 +201,11 @@ void UpdateSkeletonRenderData ( struct SkeletonRenderData *RenderData )
 
 	// Node animation poses this hierarchy. A node with no parent is a root, and there can be more than one.
 	unsigned Vertex = 0;
-	const unsigned VertexCapacity = RenderData->ModelRenderData->OriginalModelData->NodeCount * 2;
-	for ( unsigned NodeIndex = 0; NodeIndex < RenderData->ModelRenderData->OriginalModelData->NodeCount; ++NodeIndex )
+	const unsigned VertexCapacity = NodeTree->NodeCount * 2;
+	for ( unsigned NodeIndex = 0; NodeIndex < NodeTree->NodeCount; ++NodeIndex )
 		{
-		const int Parent = RenderData->ModelRenderData->OriginalModelData->NodeTree[NodeIndex].ParentNode;
-		if ( ( Parent < 0 ) || ( ( unsigned ) Parent >= RenderData->ModelRenderData->OriginalModelData->NodeCount ) )
+		const int Parent = NodeTree->Nodes[NodeIndex].ParentNode;
+		if ( ( Parent < 0 ) || ( ( unsigned ) Parent >= NodeTree->NodeCount ) )
 			continue;
 		if ( ( Vertex + 2 ) > VertexCapacity )
 			break;

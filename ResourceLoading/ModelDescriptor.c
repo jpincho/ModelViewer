@@ -24,15 +24,14 @@ void CopyModelDescriptor ( struct ModelDescriptor *Output, const struct ModelDes
 			CopyMeshDescriptor ( Output->Meshes + MeshIndex, Input->Meshes + MeshIndex );
 			}
 		}
-	Output->NodeCount = Input->NodeCount;
-	if ( Input->NodeCount )
+
+	NodeTree_Copy ( &Output->NodeTree, &Input->NodeTree );
+	Output->MeshNodePairCount = Input->MeshNodePairCount;
+	if ( Input->MeshNodePairCount != 0 )
 		{
-		Output->NodeTree = calloc ( Input->NodeCount, sizeof ( struct MeshTreeNode ) );
-		ASSERT_FAIL ( Output->NodeTree != NULL );
-		for ( unsigned NodeIndex = 0; NodeIndex < Input->NodeCount; ++NodeIndex )
-			{
-			CopyMeshTreeNode ( Output->NodeTree + NodeIndex, Input->NodeTree + NodeIndex );
-			}
+		Output->MeshNodePairs = malloc ( Input->MeshNodePairCount * sizeof ( struct MeshNodePair ) );
+		ASSERT_FAIL ( Output->MeshNodePairs != NULL );
+		memcpy ( Output->MeshNodePairs, Input->MeshNodePairs, Input->MeshNodePairCount * sizeof ( struct MeshNodePair ) );
 		}
 	memcpy ( &Output->AABBox, &Input->AABBox, sizeof ( struct AABB ) );
 	}
@@ -46,36 +45,29 @@ void DestroyModelDescriptor ( struct ModelDescriptor *Descriptor )
 		}
 	SAFE_DEL_C ( Descriptor->Meshes );
 	Descriptor->MeshCount = 0;
-	for ( unsigned NodeIndex = 0; NodeIndex < Descriptor->NodeCount; ++NodeIndex )
-		{
-		DestroyMeshTreeNode ( Descriptor->NodeTree + NodeIndex );
-		}
-	SAFE_DEL_C ( Descriptor->NodeTree );
-	Descriptor->NodeCount = 0;
+
+	NodeTree_Destroy ( &Descriptor->NodeTree );
+	SAFE_DEL_C ( Descriptor->MeshNodePairs );
+	Descriptor->MeshNodePairCount = 0;
+	AABB_InitEmpty ( &Descriptor->AABBox );
 	}
 
 void CalculateModelDescriptorAABB ( struct ModelDescriptor *Descriptor )
 	{
 	AABB_InitEmpty ( &Descriptor->AABBox );
-	if ( Descriptor->NodeCount == 0 )
+	if ( Descriptor->NodeTree.NodeCount == 0 )
 		return;
 
-	// Calculate the bounding boxes for all the nodes in this model, using the tree and the matrices
-	mat4 *NodeWorldMatrices = malloc ( Descriptor->NodeCount * sizeof ( mat4 ) );
-	if ( NodeWorldMatrices == NULL )
-		return;
-	ComputeMeshTreeNodeWorldMatrices ( Descriptor->NodeTree, Descriptor->NodeCount, NodeWorldMatrices );
-	for ( unsigned NodeIndex = 0; NodeIndex < Descriptor->NodeCount; ++NodeIndex )
+	if ( Descriptor->NodeTree.NodeWorldMatrices == NULL )
+		NodeTree_ComputeWorldMatrices ( &Descriptor->NodeTree );
+	for ( unsigned PairIndex = 0; PairIndex < Descriptor->MeshNodePairCount; ++PairIndex )
 		{
-		for ( unsigned MeshIndex = 0; MeshIndex < Descriptor->NodeTree[NodeIndex].MeshIndexCount; ++MeshIndex )
-			{
-			const unsigned MeshArrayIndex = Descriptor->NodeTree[NodeIndex].MeshIndices[MeshIndex];
-			if ( MeshArrayIndex >= Descriptor->MeshCount )
-				continue;
-			struct AABB TransformedBox;
-			AABB_Transform ( &TransformedBox, &Descriptor->Meshes[MeshArrayIndex].AABBox, &NodeWorldMatrices[NodeIndex] );
-			AABB_Join ( &Descriptor->AABBox, &Descriptor->AABBox, &TransformedBox );
-			}
+		const unsigned MeshIndex = Descriptor->MeshNodePairs[PairIndex].MeshIndex;
+		const unsigned NodeIndex = Descriptor->MeshNodePairs[PairIndex].NodeIndex;
+		if ( ( MeshIndex >= Descriptor->MeshCount ) || ( NodeIndex >= Descriptor->NodeTree.NodeCount ) )
+			continue;
+		struct AABB TransformedBox;
+		AABB_Transform ( &TransformedBox, &Descriptor->Meshes[MeshIndex].AABBox, &Descriptor->NodeTree.NodeWorldMatrices[NodeIndex] );
+		AABB_Join ( &Descriptor->AABBox, &Descriptor->AABBox, &TransformedBox );
 		}
-	free ( NodeWorldMatrices );
 	}
