@@ -1,6 +1,6 @@
 #pragma once
 #include "MeshDescriptor.h"
-#include "MeshTreeNode.h"
+#include "NodeTree.h"
 #include "AABB.h"
 
 #define MAX_WEIGHTS_PER_VERTEX 4
@@ -10,8 +10,11 @@ struct ModelDescriptor
 	char *Name;
 	struct MeshDescriptor *Meshes;
 	unsigned MeshCount;
-	struct MeshTreeNode *NodeTree;
-	unsigned NodeCount;
+	struct NodeTree NodeTree;
+
+	struct MeshNodePair *MeshNodePairs;
+	unsigned MeshNodePairCount;
+
 	struct AABB AABBox;
 	};
 

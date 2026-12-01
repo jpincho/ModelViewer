@@ -374,5 +374,5 @@ bool ThreadedFileLoader_WaitUntilAllLoaded ( void )
 	{
 	if ( ResourceLoadingThreadpool == NULL )
 		return false;
-	return ThreadPool_WaitForAllTasks ( ResourceLoadingThreadpool, 0 );
+	return ThreadPool_WaitForAllTasks ( ResourceLoadingThreadpool );
 	}

@@ -18,8 +18,6 @@ struct ModelRenderData
 	struct MeshRenderData *MeshRenderData;
 	unsigned MeshRenderDataCount;
 	const struct ModelData *OriginalModelData;
-	unsigned *NodeIndices;
-	unsigned *MeshIndices;
 	struct AnimatorData Animator;
 	struct AnimationDescriptor *OriginalAnimationDescriptor;
 	mat4 InstanceMatrix;

@@ -16,12 +16,13 @@ struct DataFileContentDescriptor
 	unsigned MaterialCount;
 	crTextureDescriptor *Textures;
 	unsigned TextureCount;
-	struct MeshTreeNode *NodeTree;
-	unsigned NodeCount;
 	struct AnimationDescriptor *Animations;
 	unsigned AnimationCount;
 	struct CameraDescriptor *Cameras;
 	unsigned CameraCount;
+	struct NodeTree NodeTree;
+	struct MeshNodePair *MeshNodePairs;
+	unsigned MeshNodePairCount;
 	};
 
 BEGIN_C_DECLARATIONS

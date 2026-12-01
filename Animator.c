@@ -113,14 +113,14 @@ static void ApplyAnimationToNode ( struct AnimatorData *Animator, const float Ti
 		math_compose_local_matrix ( &CurrentNodeTransform, Position, Rotation, Scale );
 		}
 	else
-		CurrentNodeTransform = Animator->InputData.NodeTree[NodeIndex].DefaultTransformationMatrix;
+		CurrentNodeTransform = Animator->InputData.NodeTree->Nodes[NodeIndex].DefaultTransformationMatrix;
 
 	math_mat4_multiply ( &Animator->OutputData.NodeMatrices[NodeIndex], ParentTransform, CurrentNodeTransform );
 
 	// Recursively apply to all sub nodes
-	for ( unsigned ChildIndex = 0; ChildIndex < Animator->InputData.NodeTree[NodeIndex].ChildNodeCount; ++ChildIndex )
+	for ( unsigned ChildIndex = 0; ChildIndex < Animator->InputData.NodeTree->Nodes[NodeIndex].ChildNodeCount; ++ChildIndex )
 		{
-		ApplyAnimationToNode ( Animator, Ticks, Animator->InputData.NodeTree[NodeIndex].ChildNodes[ChildIndex], Animator->OutputData.NodeMatrices[NodeIndex] );
+		ApplyAnimationToNode ( Animator, Ticks, Animator->InputData.NodeTree->Nodes[NodeIndex].ChildNodes[ChildIndex], Animator->OutputData.NodeMatrices[NodeIndex] );
 		}
 	}
 
@@ -128,14 +128,14 @@ static void ApplyAnimationToNode ( struct AnimatorData *Animator, const float Ti
  * For an animation to be compatible with a node tree, there are a few conditions:
  * - at least one node in the animation must be found in the node tree
  */
-bool IsAnimationCompatibleWithNodeTree ( const struct AnimationDescriptor *Animation, const struct MeshTreeNode *Nodes, const unsigned NodeCount )
+bool IsAnimationCompatibleWithNodeTree ( const struct AnimationDescriptor *Animation, const struct NodeTree *NodeTree )
 	{
 	unsigned MatchingNodes = 0;
 	for ( unsigned TrackIndex = 0; TrackIndex < Animation->NodeTrackCount; ++TrackIndex )
 		{
-		for ( unsigned NodeIndex = 0; NodeIndex < NodeCount; NodeIndex++ )
+		for ( unsigned NodeIndex = 0; NodeIndex < NodeTree->NodeCount; NodeIndex++ )
 			{
-			if ( strcmp ( Nodes[NodeIndex].NodeName, Animation->NodeTracks[TrackIndex].NodeName ) == 0 )
+			if ( strcmp ( NodeTree->Nodes[NodeIndex].NodeName, Animation->NodeTracks[TrackIndex].NodeName ) == 0 )
 				{
 				++MatchingNodes;
 				break;
@@ -145,9 +145,9 @@ bool IsAnimationCompatibleWithNodeTree ( const struct AnimationDescriptor *Anima
 	return MatchingNodes > 0;
 	}
 
-bool SetupAnimator ( struct AnimatorData *Animator, const struct AnimationDescriptor *Animation, const struct MeshTreeNode *NodeTree, const unsigned NodeCount )
+bool SetupAnimator ( struct AnimatorData *Animator, const struct AnimationDescriptor *Animation, const struct NodeTree *NodeTree )
 	{
-	if ( IsAnimationCompatibleWithNodeTree ( Animation, NodeTree, NodeCount ) == false )
+	if ( IsAnimationCompatibleWithNodeTree ( Animation, NodeTree ) == false )
 		{
 		LOG_ERROR ( "Animation '%s' has no nodes in common with node tree", Animation->AnimationName );
 		return false;
@@ -156,18 +156,17 @@ bool SetupAnimator ( struct AnimatorData *Animator, const struct AnimationDescri
 
 	Animator->CurrentTime = 0.0f;
 	Animator->InputData.NodeTree = NodeTree;
-	Animator->InputData.NodeCount = NodeCount;
 
-	Animator->OutputData.NodeMatrices = calloc ( Animator->InputData.NodeCount, sizeof ( mat4 ) );
-	for ( unsigned Index = 0; Index < Animator->InputData.NodeCount; ++Index )
+	Animator->OutputData.NodeMatrices = calloc ( Animator->InputData.NodeTree->NodeCount, sizeof ( mat4 ) );
+	for ( unsigned Index = 0; Index < Animator->InputData.NodeTree->NodeCount; ++Index )
 		math_mat4_set_identity_matrix ( &Animator->OutputData.NodeMatrices[Index] );
 
-	Animator->OutputData.NodeToTrack = calloc ( Animator->InputData.NodeCount, sizeof ( int ) );
+	Animator->OutputData.NodeToTrack = calloc ( Animator->InputData.NodeTree->NodeCount, sizeof ( int ) );
 	Animator->InputData.Animation = Animation;
 
-	for ( unsigned NodeIndex = 0; NodeIndex < Animator->InputData.NodeCount; ++NodeIndex )
+	for ( unsigned NodeIndex = 0; NodeIndex < Animator->InputData.NodeTree->NodeCount; ++NodeIndex )
 		{
-		Animator->OutputData.NodeToTrack[NodeIndex] = FindTrackIndexInAnimation ( Animator->InputData.Animation, Animator->InputData.NodeTree[NodeIndex].NodeName );
+		Animator->OutputData.NodeToTrack[NodeIndex] = FindTrackIndexInAnimation ( Animator->InputData.Animation, Animator->InputData.NodeTree->Nodes[NodeIndex].NodeName );
 		}
 	// TODO - Merge nodes that don't have a corresponding animation track together, so that I can save on recursion, multiplications, and memory.
 
@@ -207,7 +206,7 @@ unsigned FillBoneMatricesWithAnimator ( const struct AnimatorData *Animator, mat
 	for ( unsigned BoneIndex = 0; BoneIndex < Limit; ++BoneIndex )
 		{
 		const int NodeIndex = Bones[BoneIndex].NodeIndex;
-		if ( ( NodeIndex < 0 ) || ( ( unsigned ) NodeIndex >= Animator->InputData.NodeCount ) )
+		if ( ( NodeIndex < 0 ) || ( ( unsigned ) NodeIndex >= Animator->InputData.NodeTree->NodeCount ) )
 			continue;
 
 		// Vertex is in mesh bind space. Offset takes it into bone space, the animated node brings it back to model space.

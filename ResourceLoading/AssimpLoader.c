@@ -169,44 +169,40 @@ static void Translate_aiQuaternion ( const struct aiQuaternion input, vec4 *outp
 	output->w = input.w;
 	}
 
-static void CountAssimpNodes ( const struct aiNode *CurrentAssimpNode, unsigned *Count )
+static void CountAssimpNodes ( const struct aiNode *CurrentAssimpNode, unsigned *Count, unsigned *MeshCount )
 	{
 	if ( CurrentAssimpNode == NULL )
 		return;
 
 	++ ( *Count );
+	*MeshCount += CurrentAssimpNode->mNumMeshes;
 	for ( unsigned index = 0; index < CurrentAssimpNode->mNumChildren; ++index )
 		{
-		CountAssimpNodes ( CurrentAssimpNode->mChildren[index], Count );
+		CountAssimpNodes ( CurrentAssimpNode->mChildren[index], Count, MeshCount );
 		}
 	}
 
-static unsigned LoadAssimpNode ( struct MeshTreeNode *NodeTree, unsigned *CurrentNodeTreeSize, const int ParentIndex, const struct aiNode *CurrentAssimpNode )
+static unsigned LoadAssimpNode ( struct NodeTree *NodeTree, const int ParentIndex, const struct aiNode *CurrentAssimpNode, struct MeshNodePair *Pairs, unsigned *PairCount )
 	{
-	unsigned NewIndex = ( *CurrentNodeTreeSize )++;
-	NodeTree[NewIndex].NodeName = strdup ( CurrentAssimpNode->mName.data );
-	NodeTree[NewIndex].ParentNode = ParentIndex;
-	Translate_aiMatrix4x4 ( CurrentAssimpNode->mTransformation, &NodeTree[NewIndex].DefaultTransformationMatrix );
-	NodeTree[NewIndex].MeshIndexCount = CurrentAssimpNode->mNumMeshes;
-	if ( NodeTree[NewIndex].MeshIndexCount != 0 )
+	unsigned NewIndex = NodeTree->NodeCount++;
+	NodeTree->Nodes[NewIndex].NodeName = strdup ( CurrentAssimpNode->mName.data );
+	NodeTree->Nodes[NewIndex].ParentNode = ParentIndex;
+	Translate_aiMatrix4x4 ( CurrentAssimpNode->mTransformation, &NodeTree->Nodes[NewIndex].DefaultTransformationMatrix );
+	for ( unsigned MeshIndex = 0; MeshIndex < CurrentAssimpNode->mNumMeshes; ++MeshIndex )
 		{
-		NodeTree[NewIndex].MeshIndices = calloc ( NodeTree[NewIndex].MeshIndexCount, sizeof ( uint32_t ) );
-		assert ( NodeTree[NewIndex].MeshIndices != NULL );
-		for ( unsigned MeshIndex = 0; MeshIndex < NodeTree[NewIndex].MeshIndexCount; ++MeshIndex )
-			{
-			NodeTree[NewIndex].MeshIndices[MeshIndex] = CurrentAssimpNode->mMeshes[MeshIndex];
-			}
+		Pairs[*PairCount].NodeIndex = NewIndex;
+		Pairs[*PairCount].MeshIndex = CurrentAssimpNode->mMeshes[MeshIndex];
+		++ ( *PairCount );
 		}
-
-	NodeTree[NewIndex].ChildNodeCount = CurrentAssimpNode->mNumChildren;
-	if ( NodeTree[NewIndex].ChildNodeCount != 0 )
+	NodeTree->Nodes[NewIndex].ChildNodeCount = CurrentAssimpNode->mNumChildren;
+	if ( NodeTree->Nodes[NewIndex].ChildNodeCount != 0 )
 		{
-		NodeTree[NewIndex].ChildNodes = calloc ( NodeTree[NewIndex].ChildNodeCount, sizeof ( int ) );
-		assert ( NodeTree[NewIndex].ChildNodes != NULL );
-		for ( unsigned ChildNodeIterator = 0; ChildNodeIterator < NodeTree[NewIndex].ChildNodeCount; ++ChildNodeIterator )
+		NodeTree->Nodes[NewIndex].ChildNodes = calloc ( NodeTree->Nodes[NewIndex].ChildNodeCount, sizeof ( int ) );
+		ASSERT_FAIL ( NodeTree->Nodes[NewIndex].ChildNodes != NULL );
+		for ( unsigned ChildNodeIterator = 0; ChildNodeIterator < NodeTree->Nodes[NewIndex].ChildNodeCount; ++ChildNodeIterator )
 			{
-			unsigned ChildNodeIndex = LoadAssimpNode ( NodeTree, CurrentNodeTreeSize, NewIndex, CurrentAssimpNode->mChildren[ChildNodeIterator] );
-			NodeTree[NewIndex].ChildNodes[ChildNodeIterator] = ChildNodeIndex;
+			unsigned ChildNodeIndex = LoadAssimpNode ( NodeTree, NewIndex, CurrentAssimpNode->mChildren[ChildNodeIterator], Pairs, PairCount );
+			NodeTree->Nodes[NewIndex].ChildNodes[ChildNodeIterator] = ChildNodeIndex;
 			}
 		}
 
@@ -558,7 +554,7 @@ static void TransformDirectionByMatrix ( const mat4 World, const vec3 Direction,
 // aiCamera position, up, and look-at are relative to the node of the same name.
 // mLookAt is a direction. mHorizontalFOV is the half-angle from the view axis to the side of the frame.
 // Returns false when the camera cannot be represented, without writing Descriptor.
-static bool LoadAssimpCamera ( const struct aiCamera *AssimpCamera, const struct MeshTreeNode *NodeTree, const unsigned NodeCount, struct CameraDescriptor *Descriptor )
+static bool LoadAssimpCamera ( const struct aiCamera *AssimpCamera, const struct NodeTree *NodeTree, struct CameraDescriptor *Descriptor )
 	{
 	if ( fabsf ( AssimpCamera->mOrthographicWidth ) > 0.0f )
 		{
@@ -575,14 +571,14 @@ static bool LoadAssimpCamera ( const struct aiCamera *AssimpCamera, const struct
 		}
 
 	mat4 World;
-	const int NodeIndex = FindMeshTreeNodeByName ( NodeTree, NodeCount, AssimpCamera->mName.data );
+	const int NodeIndex = NodeTree_FindNodeByName ( NodeTree, AssimpCamera->mName.data );
 	if ( NodeIndex < 0 )
 		{
 		LOG_WARNING ( "Camera '%s' has no matching node; using its local vectors", AssimpCamera->mName.data );
 		math_mat4_set_identity_matrix ( &World );
 		}
 	else
-		GetMeshTreeNodeWorldMatrix ( NodeTree, NodeIndex, &World );
+		math_mat4_copy ( &World, NodeTree->NodeWorldMatrices[NodeIndex] );
 
 	vec3 LocalPosition, LocalLook, LocalUp;
 	Translate_aiVector3D ( AssimpCamera->mPosition, &LocalPosition );
@@ -648,7 +644,7 @@ struct ModelFileLoadOptions GetDefaultModelFileLoadOptions ( void )
 	return DefaultValues;
 	}
 
-bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOptions Options, struct DataFileContentDescriptor * FileData )
+bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOptions Options, struct DataFileContentDescriptor *FileData )
 	{
 	unsigned AssimpImportFlags = aiProcess_RemoveRedundantMaterials;
 	AssimpImportFlags |= aiProcess_Triangulate;
@@ -674,11 +670,22 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 		return false;
 		}
 
-	FileData->NodeCount = 0;
-	CountAssimpNodes ( AssimpScene->mRootNode, &FileData->NodeCount );
-	FileData->NodeTree = calloc ( FileData->NodeCount, sizeof ( struct MeshTreeNode ) );
-	unsigned StartIndex = 0;
-	LoadAssimpNode ( FileData->NodeTree, &StartIndex, -1, AssimpScene->mRootNode );
+	unsigned NodeCapacity = 0;
+	unsigned NodeMeshCount = 0;
+	CountAssimpNodes ( AssimpScene->mRootNode, &NodeCapacity, &NodeMeshCount );
+	FileData->NodeTree.NodeCount = 0;
+	FileData->NodeTree.Nodes = calloc ( NodeCapacity, sizeof ( struct TreeNode ) );
+	if ( FileData->NodeTree.Nodes == NULL )
+		goto OnError;
+	if ( NodeMeshCount != 0 )
+		{
+		FileData->MeshNodePairs = calloc ( NodeMeshCount, sizeof ( struct MeshNodePair ) );
+		if ( FileData->MeshNodePairs == NULL )
+			goto OnError;
+		}
+	FileData->MeshNodePairCount = 0;
+	LoadAssimpNode ( &FileData->NodeTree, -1, AssimpScene->mRootNode, FileData->MeshNodePairs, &FileData->MeshNodePairCount );
+	NodeTree_ComputeWorldMatrices ( &FileData->NodeTree );
 
 	if ( AssimpScene->mNumTextures != 0 )
 		{
@@ -746,19 +753,11 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 			// Match mesh Bones to nodes
 			for ( unsigned BoneIndex = 0; BoneIndex < FileData->Meshes[MeshIndex].BoneCount; ++BoneIndex )
 				{
-				for ( unsigned NodeIndex = 0; NodeIndex < FileData->NodeCount; ++NodeIndex )
-					{
-					if ( strcmp ( FileData->NodeTree[NodeIndex].NodeName, FileData->Meshes[MeshIndex].Bones[BoneIndex].BoneName ) == 0 )
-						{
-						FileData->Meshes[MeshIndex].Bones[BoneIndex].NodeIndex = NodeIndex;
-						break;
-						}
-					}
-				if ( FileData->Meshes[MeshIndex].Bones[BoneIndex].NodeIndex == -1 )
-					{
+				int NodeIndex = NodeTree_FindNodeByName ( &FileData->NodeTree, FileData->Meshes[MeshIndex].Bones[BoneIndex].BoneName );
+				if ( NodeIndex != -1 )
+					FileData->Meshes[MeshIndex].Bones[BoneIndex].NodeIndex = NodeIndex;
+				else
 					LOG_ERROR ( "Unable to find matching node for bone '%s'", FileData->Meshes[MeshIndex].Bones[BoneIndex].BoneName );
-					continue;
-					}
 				}
 			const unsigned MaterialIndex = AssimpScene->mMeshes[MeshIndex]->mMaterialIndex;
 			if ( ( MaterialIndex < FileData->MaterialCount ) && ( FileData->Materials[MaterialIndex].MaterialName != NULL ) )
@@ -795,7 +794,7 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 
 		for ( unsigned CameraIndex = 0; CameraIndex < AssimpScene->mNumCameras; ++CameraIndex )
 			{
-			if ( LoadAssimpCamera ( AssimpScene->mCameras[CameraIndex], FileData->NodeTree, FileData->NodeCount, &FileData->Cameras[CameraIndex] ) == false )
+			if ( LoadAssimpCamera ( AssimpScene->mCameras[CameraIndex], &FileData->NodeTree, &FileData->Cameras[CameraIndex] ) == false )
 				goto OnError;
 			++FileData->CameraCount;
 			}
