@@ -100,6 +100,13 @@ static crPrimitiveType Translate_aiPrimitiveType ( const enum aiPrimitiveType in
 		};
 	}
 
+static void Translate_aiColor3D ( const struct aiColor3D Input, vec3 *Output )
+	{
+	Output->x = Input.r;
+	Output->y = Input.g;
+	Output->z = Input.b;
+	}
+
 static enum aiTextureType TranslateMatTexTypeToAssimp ( const MatTexType TextureType )
 	{
 	switch ( TextureType )
@@ -426,12 +433,12 @@ static bool LoadAssimpMesh ( const struct aiMesh *AssimpMesh, struct MeshDescrip
 				}
 			}
 
-		for ( unsigned vertex_index = 0; vertex_index < AssimpMesh->mNumVertices; ++vertex_index )
+		for ( unsigned VertexIndex = 0; VertexIndex < AssimpMesh->mNumVertices; ++VertexIndex )
 			{
-			if ( BoneWeightCountPerVertex[vertex_index] > MAX_WEIGHTS_PER_VERTEX )
-				LOG_ERROR ( "Max weight count per vertex exceeded at vertex %u (%u)", vertex_index, BoneWeightCountPerVertex[vertex_index] );
-			if ( BoneWeightPerVertex[vertex_index] > 1.0f )
-				LOG_ERROR ( "Max weight per vertex exceeded at vertex %u (%f)", vertex_index, BoneWeightPerVertex[vertex_index] );
+			if ( BoneWeightCountPerVertex[VertexIndex] > MAX_WEIGHTS_PER_VERTEX )
+				LOG_ERROR ( "Max weight count per vertex exceeded at vertex %u (%u)", VertexIndex, BoneWeightCountPerVertex[VertexIndex] );
+			if ( BoneWeightPerVertex[VertexIndex] > 1.0f )
+				LOG_ERROR ( "Max weight per vertex exceeded at vertex %u (%f)", VertexIndex, BoneWeightPerVertex[VertexIndex] );
 			}
 		SAFE_DEL_C ( BoneWeightCountPerVertex );
 		SAFE_DEL_C ( BoneWeightPerVertex );
@@ -635,6 +642,91 @@ static bool LoadAssimpCamera ( const struct aiCamera *AssimpCamera, const struct
 	return true;
 	}
 
+static bool Translate_aiLightSourceType ( const enum aiLightSourceType Input, LightType *Output )
+	{
+	switch ( Input )
+		{
+		case aiLightSource_POINT:
+			*Output = LightType_Point;
+			return true;
+		case aiLightSource_SPOT:
+			*Output = LightType_Spot;
+			return true;
+		case aiLightSource_DIRECTIONAL:
+			*Output = LightType_Directional;
+			return true;
+		case aiLightSource_AMBIENT:
+			*Output = LightType_Ambient;
+			return true;
+		default:
+			return false;
+		}
+	}
+
+static bool LoadAssimpLight ( const struct aiLight *AssimpLight, const struct NodeTree *NodeTree, struct LightDescriptor *Descriptor )
+	{
+	LightType Type;
+	if ( Translate_aiLightSourceType ( AssimpLight->mType, &Type ) == false )
+		{
+		LOG_WARNING ( "Skipping unsupported light '%s'", AssimpLight->mName.data );
+		return false;
+		}
+
+	mat4 World;
+	const int NodeIndex = NodeTree_FindNodeByName ( NodeTree, AssimpLight->mName.data );
+	if ( NodeIndex < 0 )
+		{
+		LOG_WARNING ( "Light '%s' has no matching node; using its local vectors", AssimpLight->mName.data );
+		math_mat4_set_identity_matrix ( &World );
+		}
+	else
+		math_mat4_copy ( &World, NodeTree->NodeWorldMatrices[NodeIndex] );
+
+	vec3 LocalPosition, LocalDirection;
+	Translate_aiVector3D ( AssimpLight->mPosition, &LocalPosition );
+	Translate_aiVector3D ( AssimpLight->mDirection, &LocalDirection );
+
+	vec3 WorldPosition, WorldDirection;
+	TransformPointByMatrix ( World, LocalPosition, &WorldPosition );
+	TransformDirectionByMatrix ( World, LocalDirection, &WorldDirection );
+
+	if ( ( Type == LightType_Directional ) || ( Type == LightType_Spot ) )
+		{
+		if ( math_vec3_normalize ( &WorldDirection ) == false )
+			{
+			vec3 DefaultDirection;
+			math_vec3_set ( &DefaultDirection, 0.0f, 0.0f, -1.0f );
+			TransformDirectionByMatrix ( World, DefaultDirection, &WorldDirection );
+			if ( math_vec3_normalize ( &WorldDirection ) == false )
+				{
+				LOG_WARNING ( "Skipping light '%s' with a degenerate direction", AssimpLight->mName.data );
+				return 0;
+				}
+			}
+		}
+
+	memset ( Descriptor, 0, sizeof ( struct LightDescriptor ) );
+	Descriptor->LightName = strdup ( AssimpLight->mName.data );
+	if ( Descriptor->LightName == NULL )
+		return -1;
+	Descriptor->Type = Type;
+	Descriptor->Position = WorldPosition;
+	Descriptor->Direction = WorldDirection;
+	Translate_aiColor3D ( AssimpLight->mColorAmbient, &Descriptor->Ambient );
+	Translate_aiColor3D ( AssimpLight->mColorDiffuse, &Descriptor->Diffuse );
+	Translate_aiColor3D ( AssimpLight->mColorSpecular, &Descriptor->Specular );
+	Descriptor->Intensity = 1.0f;
+	Descriptor->ConstantAttenuation = AssimpLight->mAttenuationConstant;
+	Descriptor->LinearAttenuation = AssimpLight->mAttenuationLinear;
+	Descriptor->ExponentialAttenuation = AssimpLight->mAttenuationQuadratic;
+	if ( ( Descriptor->ConstantAttenuation == 0.0f ) && ( Descriptor->LinearAttenuation == 0.0f ) && ( Descriptor->ExponentialAttenuation == 0.0f ) )
+		Descriptor->ConstantAttenuation = 1.0f;
+	Descriptor->InnerCutoffAngle = AssimpLight->mAngleInnerCone;
+	Descriptor->OuterCutoffAngle = AssimpLight->mAngleOuterCone;
+	LOG_DEBUG ( "Loaded light '%s'", Descriptor->LightName );
+	return true;
+	}
+
 struct ModelFileLoadOptions GetDefaultModelFileLoadOptions ( void )
 	{
 	static struct ModelFileLoadOptions DefaultValues =
@@ -670,6 +762,7 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 		return false;
 		}
 
+	// Loads the node tree, computes world matrices, and loads the mesh-node pairs.
 	unsigned NodeCapacity = 0;
 	unsigned NodeMeshCount = 0;
 	CountAssimpNodes ( AssimpScene->mRootNode, &NodeCapacity, &NodeMeshCount );
@@ -687,6 +780,7 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 	LoadAssimpNode ( &FileData->NodeTree, -1, AssimpScene->mRootNode, FileData->MeshNodePairs, &FileData->MeshNodePairCount );
 	NodeTree_ComputeWorldMatrices ( &FileData->NodeTree );
 
+	// Loads any embedded textures
 	if ( AssimpScene->mNumTextures != 0 )
 		{
 		LOG_DEBUG ( "Loading %u textures", AssimpScene->mNumTextures );
@@ -705,6 +799,7 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 			}
 		}
 
+	// Loads all materials, and checks for embedded textures in the materials
 	if ( AssimpScene->mNumMaterials != 0 )
 		{
 		LOG_DEBUG ( "Loading %u materials", AssimpScene->mNumMaterials );
@@ -737,6 +832,7 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 			}
 		}
 
+	// Loads all meshes, matching the bones to nodes
 	if ( AssimpScene->mNumMeshes != 0 )
 		{
 		LOG_DEBUG ( "Loading %u meshes", AssimpScene->mNumMeshes );
@@ -768,6 +864,7 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 			}
 		}
 
+	// Loads all animations
 	if ( AssimpScene->mNumAnimations != 0 )
 		{
 		LOG_DEBUG ( "Loading %u animations", AssimpScene->mNumAnimations );
@@ -784,6 +881,7 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 			}
 		}
 
+	// Loads all cameras
 	if ( AssimpScene->mNumCameras != 0 )
 		{
 		LOG_DEBUG ( "Loading %u cameras", AssimpScene->mNumCameras );
@@ -797,6 +895,22 @@ bool LoadFileWithAssimp ( const char *Filename, const struct ModelFileLoadOption
 			if ( LoadAssimpCamera ( AssimpScene->mCameras[CameraIndex], &FileData->NodeTree, &FileData->Cameras[CameraIndex] ) == false )
 				goto OnError;
 			++FileData->CameraCount;
+			}
+		}
+
+	if ( AssimpScene->mNumLights != 0 )
+		{
+		LOG_DEBUG ( "Loading %u lights", AssimpScene->mNumLights );
+		FileData->LightCount = 0;
+		FileData->Lights = calloc ( AssimpScene->mNumLights, sizeof ( struct LightDescriptor ) );
+		if ( FileData->Lights == NULL )
+			goto OnError;
+
+		for ( unsigned LightIndex = 0; LightIndex < AssimpScene->mNumLights; ++LightIndex )
+			{
+			if ( LoadAssimpLight ( AssimpScene->mLights[LightIndex], &FileData->NodeTree, &FileData->Lights[LightIndex] ) == false )
+				goto OnError;
+			++FileData->LightCount;
 			}
 		}
 
