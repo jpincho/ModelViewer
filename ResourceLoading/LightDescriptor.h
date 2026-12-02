@@ -1,6 +1,8 @@
 #pragma once
 #include <Math/mathlib.h>
+#include <Platform/Platform.h>
 
+BEGIN_C_DECLARATIONS
 typedef enum
 	{
 	LightType_Point,
@@ -9,10 +11,10 @@ typedef enum
 	LightType_Ambient
 	} LightType;
 
-typedef struct
+struct LightDescriptor
 	{
 	LightType Type;
-	char *Name;
+	char *LightName;
 	vec3 Position;
 	vec3 Direction;
 	vec3 Ambient, Diffuse, Specular;
@@ -21,10 +23,16 @@ typedef struct
 	float LinearAttenuation;
 	float ExponentialAttenuation;
 	float InnerCutoffAngle, OuterCutoffAngle;
-	} LightDescriptor;
+	};
 
-typedef struct
+struct AmbientLightDescriptor
 	{
 	vec3 Color;
 	float Intensity;
-	} AmbientLightDescriptor;
+	};
+
+void LogLightDescriptor ( const struct LightDescriptor *Descriptor, const int Indentation );
+void DestroyLightDescriptor ( struct LightDescriptor *Light );
+void CopyLightDescriptor ( struct LightDescriptor *Output, const struct LightDescriptor *Input );
+const char *Stringify_LightType ( const LightType Value );
+END_C_DECLARATIONS

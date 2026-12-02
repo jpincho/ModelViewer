@@ -5,6 +5,7 @@
 #include "MaterialDescriptor.h"
 #include "AnimationDescriptor.h"
 #include "CameraDescriptor.h"
+#include "LightDescriptor.h"
 #include <C_CrossRenderer/Texture.h>
 
 struct DataFileContentDescriptor
@@ -23,6 +24,8 @@ struct DataFileContentDescriptor
 	struct NodeTree NodeTree;
 	struct MeshNodePair *MeshNodePairs;
 	unsigned MeshNodePairCount;
+	struct LightDescriptor *Lights;
+	unsigned LightCount;
 	};
 
 BEGIN_C_DECLARATIONS
