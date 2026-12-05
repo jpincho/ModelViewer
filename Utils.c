@@ -162,11 +162,12 @@ float CalculateScaleToFit2 ( const struct AABB BBox, const float CameraDistance,
 	return max_scale == FLT_MAX ? 1.0f : max_scale;
 	}
 
-static bool DescriptorAlreadyCopied ( const struct DataFileContentDescriptor *Descriptors, const unsigned DescriptorCount, const char *Filename )
+static bool DescriptorAlreadyCopied ( const Array *Descriptors, const char *Filename )
 	{
-	for ( unsigned Index = 0; Index < DescriptorCount; ++Index )
+	for ( unsigned Index = 0; Index < Descriptors->Count; ++Index )
 		{
-		if ( ( Descriptors[Index].Filename != NULL ) && ( strcmp ( Descriptors[Index].Filename, Filename ) == 0 ) )
+		struct DataFileContentDescriptor *Descriptor = ( struct DataFileContentDescriptor * ) Array_GetPointerToElement ( Descriptors, Index );
+		if ( ( Descriptor->Filename != NULL ) && ( strcmp ( Descriptor->Filename, Filename ) == 0 ) )
 			return true;
 		}
 	return false;
@@ -184,10 +185,9 @@ static void ConvertPathSeparator ( char *Path )
 		}
 	}
 
-bool LoadModelFile ( const char *Filename, struct DataFileContentDescriptor **Descriptors, unsigned *DescriptorCount )
+bool LoadModelFile ( const char *Filename, Array *DescriptorArray )
 	{
-	*Descriptors = NULL;
-	*DescriptorCount = 0;
+	// DescriptorArray will contain the exact descriptors that are loaded, not copies. So don't destroy the original descriptors, just free them.
 	int FileIndex = ThreadedFileLoader_LoadFile ( Filename );
 	if ( FileIndex == -1 )
 		{
@@ -202,10 +202,6 @@ bool LoadModelFile ( const char *Filename, struct DataFileContentDescriptor **De
 		return false;
 		}
 
-	struct DataFileContentDescriptor *OutputDescriptors = NULL;
-	size_t OutputDescriptorCount = 0;
-	size_t OutputDescriptorCapacity = 0;
-
 	char *OwningPath = alloca ( strlen ( Filename ) + 1 );
 	strcpy ( OwningPath, Filename );
 	char *LastSlash = strrchr ( OwningPath, PLATFORM_PATH_SEPARATOR );
@@ -216,31 +212,23 @@ bool LoadModelFile ( const char *Filename, struct DataFileContentDescriptor **De
 	if ( ModelFileData == NULL )
 		return false;
 
-	if ( Array_EnsureFreeSpace ( ( void ** ) &OutputDescriptors, OutputDescriptorCount, &OutputDescriptorCapacity, sizeof ( *OutputDescriptors ), 1, false ) == false )
-		{
-		DestroyDataFileContentDescriptor ( ModelFileData );
-		free ( ModelFileData );
+	if ( Array_PushBack ( DescriptorArray, ModelFileData ) == false )
 		goto OnError;
-		}
-	OutputDescriptors[OutputDescriptorCount] = *ModelFileData;
-	free ( ModelFileData );
-	ModelFileData = NULL;
-	++OutputDescriptorCount;
 
 	char FullTexturePath[1024];
 
 	// Load all external textures that are referenced.. This adds the owning path to the texture names, and loads them all in the background
-	for ( unsigned MaterialIndex = 0; MaterialIndex < OutputDescriptors[0].MaterialCount; ++MaterialIndex )
+	for ( unsigned MaterialIndex = 0; MaterialIndex < ModelFileData->MaterialCount; ++MaterialIndex )
 		{
 		for ( unsigned Type = 0; Type < MatTexType_Count; ++Type )
 			{
-			if ( OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName == NULL ) continue;
+			if ( ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName == NULL ) continue;
 			bool TextureIsEmbedded = false;
-			for ( unsigned TextureIndex = 0; TextureIndex < OutputDescriptors[0].TextureCount; ++TextureIndex )
+			for ( unsigned TextureIndex = 0; TextureIndex < ModelFileData->TextureCount; ++TextureIndex )
 				{
-				if ( OutputDescriptors[0].Textures[TextureIndex].TextureName == NULL )
+				if ( ModelFileData->Textures[TextureIndex].TextureName == NULL )
 					continue;
-				if ( strcmp ( OutputDescriptors[0].Textures[TextureIndex].TextureName, OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName ) == 0 ) // If this texture is an embedded texture, skip searching for it outside
+				if ( strcmp ( ModelFileData->Textures[TextureIndex].TextureName, ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName ) == 0 ) // If this texture is an embedded texture, skip searching for it outside
 					{
 					TextureIsEmbedded = true;
 					break;
@@ -248,24 +236,24 @@ bool LoadModelFile ( const char *Filename, struct DataFileContentDescriptor **De
 				}
 			if ( TextureIsEmbedded == true )
 				continue;
-			snprintf ( FullTexturePath, sizeof ( FullTexturePath ), "%s%c%s", OwningPath, PLATFORM_PATH_SEPARATOR, OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName );
+			snprintf ( FullTexturePath, sizeof ( FullTexturePath ), "%s%c%s", OwningPath, PLATFORM_PATH_SEPARATOR, ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName );
 			ConvertPathSeparator ( FullTexturePath );
 			ThreadedFileLoader_LoadFile ( FullTexturePath );
 			}
 		}
 	ThreadedFileLoader_WaitUntilAllLoaded();// TODO Wait only for these textures...
 
-	for ( unsigned MaterialIndex = 0; MaterialIndex < OutputDescriptors[0].MaterialCount; ++MaterialIndex )
+	for ( unsigned MaterialIndex = 0; MaterialIndex < ModelFileData->MaterialCount; ++MaterialIndex )
 		{
 		for ( unsigned Type = 0; Type < MatTexType_Count; ++Type )
 			{
-			if ( OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName == NULL ) continue;
+			if ( ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName == NULL ) continue;
 			bool TextureIsEmbedded = false;
-			for ( unsigned TextureIndex = 0; TextureIndex < OutputDescriptors[0].TextureCount; ++TextureIndex )
+			for ( unsigned TextureIndex = 0; TextureIndex < ModelFileData->TextureCount; ++TextureIndex )
 				{
-				if ( OutputDescriptors[0].Textures[TextureIndex].TextureName == NULL )
+				if ( ModelFileData->Textures[TextureIndex].TextureName == NULL )
 					continue;
-				if ( strcmp ( OutputDescriptors[0].Textures[TextureIndex].TextureName, OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName ) == 0 ) // If this texture is an embedded texture, skip searching for it outside
+				if ( strcmp ( ModelFileData->Textures[TextureIndex].TextureName, ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName ) == 0 ) // If this texture is an embedded texture, skip searching for it outside
 					{
 					TextureIsEmbedded = true;
 					break;
@@ -275,9 +263,9 @@ bool LoadModelFile ( const char *Filename, struct DataFileContentDescriptor **De
 				continue;
 
 			// Recreates the full path with which it was loaded
-			snprintf ( FullTexturePath, sizeof ( FullTexturePath ), "%s%c%s", OwningPath, PLATFORM_PATH_SEPARATOR, OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName );
+			snprintf ( FullTexturePath, sizeof ( FullTexturePath ), "%s%c%s", OwningPath, PLATFORM_PATH_SEPARATOR, ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName );
 			ConvertPathSeparator ( FullTexturePath );
-			if ( DescriptorAlreadyCopied ( OutputDescriptors, OutputDescriptorCount, FullTexturePath ) == true )
+			if ( DescriptorAlreadyCopied ( DescriptorArray, FullTexturePath ) == true )
 				continue;
 			// TODO Wait for texture finished loading here
 			int TextureFileIndex = ThreadedFileLoader_GetResourceFileIndex ( FullTexturePath );
@@ -298,7 +286,7 @@ bool LoadModelFile ( const char *Filename, struct DataFileContentDescriptor **De
 				continue;
 				}
 			// Restore the original texture name, before it had the full path
-			const char *MaterialTextureName = OutputDescriptors[0].Materials[MaterialIndex].Textures[Type].TextureName;
+			const char *MaterialTextureName = ModelFileData->Materials[MaterialIndex].Textures[Type].TextureName;
 			for ( unsigned TextureIndex = 0; TextureIndex < TextureFileData->TextureCount; ++TextureIndex )
 				{
 				SAFE_DEL_C ( TextureFileData->Textures[TextureIndex].TextureName );
@@ -306,27 +294,24 @@ bool LoadModelFile ( const char *Filename, struct DataFileContentDescriptor **De
 					TextureFileData->Textures[TextureIndex].TextureName = strdup ( MaterialTextureName );
 				}
 			// Add this texture to the descriptor array
-			if ( Array_EnsureFreeSpace ( ( void ** ) &OutputDescriptors, OutputDescriptorCount, &OutputDescriptorCapacity, sizeof ( *OutputDescriptors ), 1, false ) == false )
+			if ( Array_PushBack ( DescriptorArray, TextureFileData ) == false )
 				{
 				DestroyDataFileContentDescriptor ( TextureFileData );
 				free ( TextureFileData );
 				goto OnError;
 				}
-			OutputDescriptors[OutputDescriptorCount] = *TextureFileData;
+
 			memset ( TextureFileData, 0, sizeof ( *TextureFileData ) );
 			free ( TextureFileData );
-			++OutputDescriptorCount;
 			}
 		}
 
-	*Descriptors = OutputDescriptors;
-	*DescriptorCount = OutputDescriptorCount;
+	SAFE_DEL_C ( ModelFileData );
 	return true;
 
 OnError:
-	for ( unsigned Index = 0; Index < OutputDescriptorCount; ++Index )
-		DestroyDataFileContentDescriptor ( &OutputDescriptors[Index] );
-	free ( OutputDescriptors );
+	SAFE_DEL_C ( ModelFileData );
+	Array_Destroy ( DescriptorArray );
 	return false;
 	}
 

@@ -1,7 +1,7 @@
 #include <Platform/Platform.h>
+#include <Platform/Array.h>
 #include <Platform/PlatformTime.h>
 #include <Platform/Logger.h>
-#include <Platform/ArrayUtils.h>
 #include <C_CrossRenderer/CrossRenderer.h>
 #include <CrossUI/CrossUI.h>
 #include "ResourceLoading/ResourceHub.h"
@@ -12,6 +12,7 @@
 #include "Utils.h"
 #include "ModelRenderData.h"
 #include "SkeletonRenderData.h"
+//#include "RenderScene.h"
 
 static struct
 	{
@@ -24,8 +25,7 @@ static struct
 	struct ModelRenderData ModelRenderData;
 	struct SkeletonRenderData SkeletonRenderData;
 	struct BaseTransform BaseTransform;
-	struct CameraDescriptor *Cameras;
-	size_t CameraCount, CameraCapacity;
+	Array Cameras;
 	unsigned CurrentCameraIndex;
 	struct CameraData MainCamera;
 	struct
@@ -33,6 +33,7 @@ static struct
 		bool AutoFit;
 		bool Wireframe, ShowSkeleton;
 		} Options;
+	//struct RenderScene RenderScene;
 	} ModelViewerData = {0};
 
 //#define TEST_FILENAME MODEL_PATH "/GLTF/Character1/untitled.gltf"
@@ -45,12 +46,12 @@ static void AutoFit ( void );
 
 static void ResetCurrentCamera ( void )
 	{
-	if ( ModelViewerData.CameraCount == 0 )
+	if ( ModelViewerData.Cameras.Count == 0 )
 		return;
 
-	BuildCameraDataFromDescriptor ( ModelViewerData.Cameras[ModelViewerData.CurrentCameraIndex], &ModelViewerData.MainCamera );
+	BuildCameraDataFromDescriptor ( Array_GetElement ( &ModelViewerData.Cameras, struct CameraDescriptor, ModelViewerData.CurrentCameraIndex ), &ModelViewerData.MainCamera );
 	ModelViewerData.MainCamera.Transform.CachedValues.Dirty = true;
-	if ( ( ModelViewerData.CurrentCameraIndex == ModelViewerData.CameraCount - 1 ) && ( ModelViewerData.Options.AutoFit ) )
+	if ( ( ModelViewerData.CurrentCameraIndex == ModelViewerData.Cameras.Count - 1 ) && ( ModelViewerData.Options.AutoFit ) )
 		AutoFit();
 	else
 		UpdateModelRenderDataWithTransform ( &ModelViewerData.ModelRenderData, &ModelViewerData.BaseTransform, 1.0f );
@@ -80,22 +81,17 @@ static void AddDefaultCamera ( void )
 	NewCameraDescriptor.PerspectiveParameters.Far = 1000.0f;
 	NewCameraDescriptor.PerspectiveParameters.FOV = MATH_PI_2;
 	NewCameraDescriptor.CameraName = strdup ( "Default camera" );
-
-	if ( Array_EnsureFreeSpace ( ( void * * ) &ModelViewerData.Cameras, ModelViewerData.CameraCount, &ModelViewerData.CameraCapacity, sizeof ( struct CameraDescriptor ), 1, false ) == false )
-		{
-		free ( NewCameraDescriptor.CameraName );
-		return;
-		}
-	ModelViewerData.Cameras[ModelViewerData.CameraCount++] = NewCameraDescriptor;
+	Array_PushBack ( &ModelViewerData.Cameras, &NewCameraDescriptor );
 	}
 
 static void SetCurrentCameraIndex ( const unsigned Index )
 	{
-	if ( Index >= ModelViewerData.CameraCount )
+	if ( Index >= ModelViewerData.Cameras.Count )
 		return;
 
 	ModelViewerData.CurrentCameraIndex = Index;
-	LOG_DEBUG ( "Camera set to index %u ('%s')", ModelViewerData.CurrentCameraIndex, ModelViewerData.Cameras[ModelViewerData.CurrentCameraIndex].CameraName != NULL ? ModelViewerData.Cameras[ModelViewerData.CurrentCameraIndex].CameraName : "" );
+	struct CameraDescriptor *CurrentCamera = ( struct CameraDescriptor* ) Array_GetPointerToElement ( &ModelViewerData.Cameras, ModelViewerData.CurrentCameraIndex );
+	LOG_DEBUG ( "Camera set to index %u ('%s')", ModelViewerData.CurrentCameraIndex, CurrentCamera->CameraName != NULL ? CurrentCamera->CameraName : "" );
 	ResetCurrentCamera();
 	}
 
@@ -123,7 +119,7 @@ static void ToggleAutoFit ( void )
 	{
 	ModelViewerData.Options.AutoFit = !ModelViewerData.Options.AutoFit;
 	LOG_DEBUG ( "AutoFit: %d", ModelViewerData.Options.AutoFit );
-	if ( ModelViewerData.CurrentCameraIndex == ModelViewerData.CameraCount - 1 )
+	if ( ModelViewerData.CurrentCameraIndex == ModelViewerData.Cameras.Count - 1 )
 		{
 		ResetCurrentCamera();
 		}
@@ -166,14 +162,14 @@ static void KeyStateChanged_Callback ( const crWindowHandle Handle, const crKeyC
 			}
 		case crKeyCode_F3:
 			{
-			if ( ( State == true ) && ( F3Pressed == false ) && ( ModelViewerData.CameraCount != 0 ) )
-				SetCurrentCameraIndex ( ( ModelViewerData.CurrentCameraIndex + 1 ) % ModelViewerData.CameraCount );
+			if ( ( State == true ) && ( F3Pressed == false ) && ( ModelViewerData.Cameras.Count != 0 ) )
+				SetCurrentCameraIndex ( ( ModelViewerData.CurrentCameraIndex + 1 ) % ModelViewerData.Cameras.Count );
 			F3Pressed = State;
 			break;
 			}
 		case crKeyCode_F4:
 			{
-			if ( ( State == true ) && ( ModelViewerData.CameraCount != 0 ) )
+			if ( ( State == true ) && ( ModelViewerData.Cameras.Count != 0 ) )
 				ToggleAutoFit();
 			break;
 			}
@@ -261,8 +257,11 @@ static void WindowResized_Callback ( const crWindowHandle Handle, const uvec2 Ne
 	if ( ( ClientAreaDimensions.x != 0 ) && ( ClientAreaDimensions.y != 0 ) )
 		{
 		float AspectRatio = ( float ) ClientAreaDimensions.x / ( float ) ClientAreaDimensions.y;
-		for ( unsigned CameraDescriptorIndex = 0; CameraDescriptorIndex < ModelViewerData.CameraCount; ++CameraDescriptorIndex )
-			ModelViewerData.Cameras[CameraDescriptorIndex].PerspectiveParameters.AspectRatio = AspectRatio;
+		for ( unsigned CameraDescriptorIndex = 0; CameraDescriptorIndex < ModelViewerData.Cameras.Count; ++CameraDescriptorIndex )
+			{
+			struct CameraDescriptor *CurrentCamera = ( struct CameraDescriptor * ) Array_GetPointerToElement ( &ModelViewerData.Cameras, CameraDescriptorIndex );
+			CurrentCamera->PerspectiveParameters.AspectRatio = AspectRatio;
+			}
 		SetCameraPerspectiveAspectRatio ( &ModelViewerData.MainCamera, AspectRatio );
 		UpdateCameraMatrices ( &ModelViewerData.MainCamera );
 		}
@@ -318,12 +317,7 @@ static void UnloadScene ( void )
 	DestroySkeletonRenderData ( &ModelViewerData.SkeletonRenderData );
 	DestroyModelRenderData ( &ModelViewerData.ModelRenderData );
 	ModelViewerData.CurrentAnimationHandle = ResourceHandle_Invalid;
-	for ( unsigned Index = 0; Index < ModelViewerData.CameraCount; ++Index )
-		{
-		DestroyCameraDescriptor ( &ModelViewerData.Cameras[Index] );
-		}
-	SAFE_DEL_C ( ModelViewerData.Cameras );
-	ModelViewerData.CameraCapacity = ModelViewerData.CameraCount = 0;
+	Array_Destroy ( &ModelViewerData.Cameras );
 	}
 
 static bool LoadScene ( const char *Filename )
@@ -331,16 +325,25 @@ static bool LoadScene ( const char *Filename )
 	UnloadScene();
 	LOG_DEBUG ( "Loading scene from '%s'", Filename );
 
-	struct DataFileContentDescriptor *Descriptors = NULL;
-	unsigned DescriptorCount = 0;
+	Array DescriptorArray;
+	Array_Initialize ( &DescriptorArray, sizeof ( struct DataFileContentDescriptor ) );
+	DescriptorArray.DefaultDestroyElementCallback = (Array_DestroyElementCallback) DestroyDataFileContentDescriptor;
+	//DescriptorArray.DefaultCopyElementCallback = CopyDataFileContentDescriptor;
 
-	if ( LoadModelFile ( Filename, &Descriptors, &DescriptorCount ) == false )
+	if ( LoadModelFile ( Filename, &DescriptorArray ) == false )
 		{
 		LOG_ERROR ( "Unable to load model" );
 		goto OnError;
 		}
 
-	if ( ( DescriptorCount == 0 ) || ( Descriptors[0].NodeTree.NodeCount == 0 ) || ( Descriptors[0].MeshCount == 0 ) )
+	if ( DescriptorArray.Count == 0 )
+		{
+		LOG_ERROR ( "Missing data in loaded model file" );
+		goto OnError;
+		}
+
+	struct DataFileContentDescriptor *Descriptor = ( struct DataFileContentDescriptor * ) Array_GetPointerToElement ( &DescriptorArray, 0 );
+	if ( ( Descriptor->NodeTree.NodeCount == 0 ) || ( Descriptor->MeshCount == 0 ) )
 		{
 		LOG_ERROR ( "Missing data in loaded model file" );
 		goto OnError;
@@ -348,64 +351,62 @@ static bool LoadScene ( const char *Filename )
 
 	// Load all data referenced in the main file
 	struct ModelDescriptor NewModelDescriptor = { 0 };
-	NewModelDescriptor.MeshCount = Descriptors[0].MeshCount;
-	NewModelDescriptor.Meshes = Descriptors[0].Meshes;
-	NewModelDescriptor.Name = ( char * ) Descriptors[0].Filename;
-	NewModelDescriptor.NodeTree = Descriptors[0].NodeTree;
-	NewModelDescriptor.MeshNodePairs = Descriptors[0].MeshNodePairs;
-	NewModelDescriptor.MeshNodePairCount = Descriptors[0].MeshNodePairCount;
+	NewModelDescriptor.MeshCount = Descriptor->MeshCount;
+	NewModelDescriptor.Meshes = Descriptor->Meshes;
+	NewModelDescriptor.Name = ( char * ) Descriptor->Filename;
+	NewModelDescriptor.NodeTree = Descriptor->NodeTree;
+	NewModelDescriptor.MeshNodePairs = Descriptor->MeshNodePairs;
+	NewModelDescriptor.MeshNodePairCount = Descriptor->MeshNodePairCount;
 	CalculateModelDescriptorAABB ( &NewModelDescriptor );
-	ResourceHandle ModelResourceHandle = ResourceHub_CreateEntry ( ResourceType_Model, Descriptors[0].Filename );
+	ResourceHandle ModelResourceHandle = ResourceHub_CreateEntry ( ResourceType_Model, Descriptor->Filename );
 	assert ( ModelResourceHandle != ResourceHandle_Invalid );
 	ResourceHub_SetModelDescriptor ( ModelResourceHandle, &NewModelDescriptor );
 
-	for ( unsigned DataFileIndex = 0; DataFileIndex < DescriptorCount; ++DataFileIndex )
+	for ( unsigned DataFileIndex = 0; DataFileIndex < DescriptorArray.Count; ++DataFileIndex )
 		{
-		if ( Descriptors[DataFileIndex].CameraCount != 0 )
+		struct DataFileContentDescriptor *CurrentDescriptor = (struct DataFileContentDescriptor *)Array_GetPointerToElement ( &DescriptorArray, DataFileIndex );
+		if ( CurrentDescriptor->CameraCount != 0 )
 			{
-			if ( Array_EnsureFreeSpace ( ( void ** ) &ModelViewerData.Cameras, ModelViewerData.CameraCount, &ModelViewerData.CameraCapacity, sizeof ( struct CameraDescriptor ), Descriptors[DataFileIndex].CameraCount, false ) == false )
+			if ( Array_EnsureFreeSpace ( &ModelViewerData.Cameras, CurrentDescriptor->CameraCount, false ) == false )
 				goto OnError;
-			for ( unsigned Index = 0; Index < Descriptors[DataFileIndex].CameraCount; ++Index )
+			for ( unsigned Index = 0; Index < CurrentDescriptor->CameraCount; ++Index )
 				{
-				CopyCameraDescriptor ( &ModelViewerData.Cameras[ModelViewerData.CameraCount], &Descriptors[DataFileIndex].Cameras[Index] );
-				if ( ( Descriptors[DataFileIndex].Cameras[Index].CameraName != NULL ) && ( ModelViewerData.Cameras[ModelViewerData.CameraCount].CameraName == NULL ) )
-					goto OnError;
-				++ModelViewerData.CameraCount;
+				Array_PushBack ( &ModelViewerData.Cameras, &CurrentDescriptor->Cameras[Index] );
 				}
 			}
 
-		for ( unsigned Index = 0; Index < Descriptors[DataFileIndex].TextureCount; ++Index )
+		for ( unsigned Index = 0; Index < CurrentDescriptor->TextureCount; ++Index )
 			{
-			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Texture, Descriptors[DataFileIndex].Textures[Index].TextureName );
+			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Texture, CurrentDescriptor->Textures[Index].TextureName );
 			assert ( NewResource != ResourceHandle_Invalid );
-			ResourceHub_SetTextureDescriptor ( NewResource, &Descriptors[DataFileIndex].Textures[Index] );
+			ResourceHub_SetTextureDescriptor ( NewResource, &CurrentDescriptor->Textures[Index] );
 			}
 
-		for ( unsigned Index = 0; Index < Descriptors[DataFileIndex].MaterialCount; ++Index )
+		for ( unsigned Index = 0; Index < CurrentDescriptor->MaterialCount; ++Index )
 			{
-			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Material, Descriptors[DataFileIndex].Materials[Index].MaterialName );
+			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Material, CurrentDescriptor->Materials[Index].MaterialName );
 			assert ( NewResource != ResourceHandle_Invalid );
-			ResourceHub_SetMaterialDescriptor ( NewResource, &Descriptors[DataFileIndex].Materials[Index] );
+			ResourceHub_SetMaterialDescriptor ( NewResource, &CurrentDescriptor->Materials[Index] );
 			}
 
-		for ( unsigned Index = 0; Index < Descriptors[DataFileIndex].MeshCount; ++Index )
+		for ( unsigned Index = 0; Index < CurrentDescriptor->MeshCount; ++Index )
 			{
-			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Mesh, Descriptors[DataFileIndex].Meshes[Index].MeshName );
+			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Mesh, CurrentDescriptor->Meshes[Index].MeshName );
 			assert ( NewResource != ResourceHandle_Invalid );
-			ResourceHub_SetMeshDescriptor ( NewResource, &Descriptors[DataFileIndex].Meshes[Index] );
+			ResourceHub_SetMeshDescriptor ( NewResource, &CurrentDescriptor->Meshes[Index] );
 			}
 
-		for ( unsigned Index = 0; Index < Descriptors[DataFileIndex].AnimationCount; ++Index )
+		for ( unsigned Index = 0; Index < CurrentDescriptor->AnimationCount; ++Index )
 			{
-			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Animation, Descriptors[DataFileIndex].Animations[Index].AnimationName );
+			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Animation, CurrentDescriptor->Animations[Index].AnimationName );
 			assert ( NewResource != ResourceHandle_Invalid );
-			ResourceHub_SetAnimationDescriptor ( NewResource, &Descriptors[DataFileIndex].Animations[Index] );
+			ResourceHub_SetAnimationDescriptor ( NewResource, &CurrentDescriptor->Animations[Index] );
 			}
 
-		DestroyDataFileContentDescriptor ( &Descriptors[DataFileIndex] );
+		DestroyDataFileContentDescriptor ( CurrentDescriptor );
 		}
-	SAFE_DEL_C ( Descriptors );
-	DescriptorCount = 0;
+
+	Array_Destroy ( &DescriptorArray );
 
 	LOG_DEBUG ( "Model loaded" );
 	const struct ModelData *ModelData = ResourceHub_GetModelData ( ModelResourceHandle );
@@ -425,8 +426,11 @@ static bool LoadScene ( const char *Filename )
 	float AspectRatio = 0.0f;
 	if ( ClientAreaAspectRatio ( &AspectRatio ) )
 		{
-		for ( unsigned CameraDescriptorIndex = 0; CameraDescriptorIndex < ModelViewerData.CameraCount; ++CameraDescriptorIndex )
-			ModelViewerData.Cameras[CameraDescriptorIndex].PerspectiveParameters.AspectRatio = AspectRatio;
+		for ( unsigned CameraDescriptorIndex = 0; CameraDescriptorIndex < ModelViewerData.Cameras.Count; ++CameraDescriptorIndex )
+			{
+			struct CameraDescriptor *Descriptor = ( struct CameraDescriptor * ) Array_GetPointerToElement ( &ModelViewerData.Cameras, CameraDescriptorIndex );
+			Descriptor->PerspectiveParameters.AspectRatio = AspectRatio;
+			}
 		}
 	SetCurrentCameraIndex ( 0 );
 
@@ -448,14 +452,16 @@ static bool LoadScene ( const char *Filename )
 OnError:
 	DestroyModelRenderData ( &ModelViewerData.ModelRenderData );
 	ModelViewerData.CurrentAnimationHandle = ResourceHandle_Invalid;
-	for ( unsigned DataFileIndex = 0; DataFileIndex < DescriptorCount; ++DataFileIndex )
-		DestroyDataFileContentDescriptor ( &Descriptors[DataFileIndex] );
-	free ( Descriptors );
+	Array_Destroy ( &DescriptorArray );
 	return false;
 	}
 
 int main ( int argc, char *argv[] )
 	{
+	Array_Initialize ( &ModelViewerData.Cameras, sizeof ( struct CameraDescriptor ) );
+	ModelViewerData.Cameras.DefaultCopyElementCallback = ( Array_CopyElementCallback ) CopyCameraDescriptor;
+	ModelViewerData.Cameras.DefaultDestroyElementCallback = ( Array_DestroyElementCallback ) DestroyCameraDescriptor;
+
 	math_vec3_set ( &ModelViewerData.BaseTransform.Position, 0.0f, 0.0f, 0.0f );
 	ModelViewerData.BaseTransform.Orientation = MATH_QUAT_IDENTITY;
 	ModelViewerData.Options.AutoFit = true;

@@ -1,14 +1,12 @@
 #include <Platform/Platform.h>
 #include <Platform/Logger.h>
 #include <Platform/ArrayUtils.h>
-#include <Platform/PlatformCPU.h>
 #include "ThreadedFileLoader.h"
 #include <Platform/ThreadPool.h>
 #include <C_CrossRenderer/CommonLoaders.h>
 #include "AssimpLoader.h"
 #include <threads.h>
 #include <string.h>
-#include <assert.h>
 
 #if defined (PLATFORM_COMPILER_MSVC)
 #include <malloc.h>
@@ -230,7 +228,7 @@ int ThreadedFileLoader_LoadFile ( const char *Filename )
 	if ( DataFiles.Used == DataFiles.Capacity )
 		{
 		const unsigned GrowStep = 10;
-		if ( Array_Resize ( ( void ** ) &DataFiles.Data, DataFiles.Used, &DataFiles.Capacity, sizeof ( DataFileEntry ), DataFiles.Capacity + GrowStep, true ) == false )
+		if ( ArrayUtils_Resize ( ( void ** ) &DataFiles.Data, DataFiles.Used, &DataFiles.Capacity, sizeof ( DataFileEntry ), DataFiles.Capacity + GrowStep, true ) == false )
 			{
 			mtx_unlock ( &ResourceAccessMutex );
 			return -1;

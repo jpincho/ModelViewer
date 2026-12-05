@@ -4,10 +4,11 @@
 #include "ResourceLoading/ResourceHub.h"
 #include "ResourceLoading/DataFileContentDescriptor.h"
 #include "ShaderCreator/ShaderCreator.h"
+#include <Platform/Array.h>
 #include "Camera.h"
 
 scShaderDefinition BuildShaderDefinitionForMeshData ( const struct MeshData *InputMeshData );
 bool BuildRenderCommandForMeshData ( crRenderCommand *Command, const struct MeshData *InputMeshData, const crShaderHandle Shader );
-bool LoadModelFile ( const char *Filename, struct DataFileContentDescriptor **Descriptors, unsigned *DescriptorCount );
+bool LoadModelFile ( const char *Filename, Array *DescriptorArray );
 void AdjustToFit ( const struct AABB BBox, struct CameraData *Camera, float *Scale );
 unsigned RoundUpToNearestMultiple ( const unsigned Number, const unsigned Multiple );
