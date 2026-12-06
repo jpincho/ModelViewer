@@ -3,7 +3,7 @@
 void DestroyDataFileContentDescriptor ( struct DataFileContentDescriptor *Descriptor )
 	{
 	SAFE_DEL_C ( Descriptor->Filename );
-	
+
 	for ( unsigned index = 0; index < Descriptor->MeshCount; ++index )
 		{
 		DestroyMeshDescriptor ( &Descriptor->Meshes[index] );

@@ -327,7 +327,7 @@ static bool LoadScene ( const char *Filename )
 
 	Array DescriptorArray;
 	Array_Initialize ( &DescriptorArray, sizeof ( struct DataFileContentDescriptor ) );
-	DescriptorArray.DefaultDestroyElementCallback = (Array_DestroyElementCallback) DestroyDataFileContentDescriptor;
+	DescriptorArray.DefaultDestroyElementCallback = ( Array_DestroyElementCallback ) DestroyDataFileContentDescriptor;
 	//DescriptorArray.DefaultCopyElementCallback = CopyDataFileContentDescriptor;
 
 	if ( LoadModelFile ( Filename, &DescriptorArray ) == false )
@@ -364,7 +364,7 @@ static bool LoadScene ( const char *Filename )
 
 	for ( unsigned DataFileIndex = 0; DataFileIndex < DescriptorArray.Count; ++DataFileIndex )
 		{
-		struct DataFileContentDescriptor *CurrentDescriptor = (struct DataFileContentDescriptor *)Array_GetPointerToElement ( &DescriptorArray, DataFileIndex );
+		struct DataFileContentDescriptor *CurrentDescriptor = ( struct DataFileContentDescriptor * ) Array_GetPointerToElement ( &DescriptorArray, DataFileIndex );
 		if ( CurrentDescriptor->CameraCount != 0 )
 			{
 			if ( Array_EnsureFreeSpace ( &ModelViewerData.Cameras, CurrentDescriptor->CameraCount, false ) == false )

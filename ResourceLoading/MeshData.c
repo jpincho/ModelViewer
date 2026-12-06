@@ -275,7 +275,7 @@ bool BuildMeshDataFromDescriptor ( const struct MeshDescriptor Descriptor, struc
 		Data->BoneWeightStream.StartOffset = 0;
 		Data->BoneWeightStream.Stride = sizeof ( vec4 );
 		}
-	
+
 	if ( Descriptor.BoneCount > 0 )
 		{
 		Data->Bones = ( struct MeshBone * ) malloc ( sizeof ( struct MeshBone ) * Descriptor.BoneCount );

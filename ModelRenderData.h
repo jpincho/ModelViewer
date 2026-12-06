@@ -23,11 +23,13 @@ struct ModelRenderData
 	mat4 InstanceMatrix;
 	};
 
+bool BuildMeshRenderData ( struct MeshRenderData *RenderData, const struct MeshData *InputMeshData );
+void DestroyMeshRenderData ( struct MeshRenderData *RenderData );
 bool BuildModelRenderData ( struct ModelRenderData *RenderData, const struct ModelData *InputModelData );
+void DestroyModelRenderData ( struct ModelRenderData *RenderData );
 void UpdateModelRenderDataWithTransform ( struct ModelRenderData *RenderData, struct BaseTransform *Transform, const float Scale );
 void UpdateModelRenderDataWithCamera ( const struct ModelRenderData *RenderData, struct CameraData *Camera );
 bool SetModelRenderDataAnimation ( struct ModelRenderData *RenderData, struct AnimationDescriptor *Animation );
 void UpdateModelRenderDataWithAnimationTime ( struct ModelRenderData *RenderData, const double Time );
-void DestroyModelRenderData ( struct ModelRenderData *RenderData );
 void RenderModel ( const struct ModelRenderData *RenderData );
 

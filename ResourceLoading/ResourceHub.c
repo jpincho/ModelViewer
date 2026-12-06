@@ -474,7 +474,7 @@ bool ResourceHub_BuildResource ( const ResourceHandle EntryHandle )
 					return false;
 				memcpy ( EntryData->ModelResource.Data.MeshNodePairs, EntryData->ModelResource.Descriptor.MeshNodePairs, EntryData->ModelResource.Descriptor.MeshNodePairCount * sizeof ( struct MeshNodePair ) );
 				}
-			
+
 			EntryData->ModelResource.Data.AABBox = EntryData->ModelResource.Descriptor.AABBox;
 			EntryData->Built = true;
 			break;

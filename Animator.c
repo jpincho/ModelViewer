@@ -181,7 +181,7 @@ void SetTime ( struct AnimatorData *Animator, const float Time )
 		Animator->CurrentTime = 0.0f;
 	else
 		Animator->CurrentTime = fmod ( Time, Animator->InputData.Animation->Duration );
-		
+
 	ApplyAnimationToNode ( Animator, Animator->CurrentTime, 0, MATH_MAT4_IDENTITY );
 	}
 
