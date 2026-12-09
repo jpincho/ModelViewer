@@ -137,7 +137,7 @@ void CameraInput_ProcessCameraMovement ( const float TimeDelta )
 		static const vec3 WorldZAxis = { 0.0f, 0.0f, 1.0f };
 
 		vec3 CameraXAxis, CameraYAxis, CameraZAxis;
-		GetDirectionVectorsFromBaseTransformStruct ( &CameraTransform, &CameraXAxis, &CameraYAxis, &CameraZAxis );
+		BaseTransform_GetDirectionVectors ( &CameraTransform, &CameraXAxis, &CameraYAxis, &CameraZAxis );
 
 		quat YRotation, XRotation;
 		math_quat_from_axis_angle ( &YRotation, WorldYAxis, CameraMouseRotation.y + KeyRotation.y );

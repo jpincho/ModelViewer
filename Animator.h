@@ -21,7 +21,7 @@ struct AnimatorData
 	};
 
 bool IsAnimationCompatibleWithNodeTree ( const struct AnimationDescriptor *Animation, const struct NodeTree *NodeTree );
-bool SetupAnimator ( struct AnimatorData *Animator, const struct AnimationDescriptor *Animation, const struct NodeTree *NodeTree );
-void SetTime ( struct AnimatorData *Animator, const float Time );
-void FreeAnimator ( struct AnimatorData *Animator );
-unsigned FillBoneMatricesWithAnimator ( const struct AnimatorData *Animator, mat4 *BoneMatrices, const unsigned BoneMatrixCount, const struct MeshBone *Bones, const unsigned BoneCount, const mat4 MeshWorld );
+bool Animator_Setup ( struct AnimatorData *Animator, const struct AnimationDescriptor *Animation, const struct NodeTree *NodeTree );
+void Animator_SetTime ( struct AnimatorData *Animator, const float Time );
+void Animator_Destroy ( struct AnimatorData *Animator );
+unsigned Animator_FillBoneMatrices ( const struct AnimatorData *Animator, mat4 *BoneMatrices, const unsigned BoneMatrixCount, const struct MeshBone *Bones, const unsigned BoneCount, const mat4 MeshWorld );

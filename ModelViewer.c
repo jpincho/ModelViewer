@@ -11,8 +11,7 @@
 #include "CameraInput.h"
 #include "Utils.h"
 #include "ModelRenderData.h"
-#include "SkeletonRenderData.h"
-//#include "RenderScene.h"
+#include "RenderScene.h"
 
 static struct
 	{
@@ -23,7 +22,6 @@ static struct
 	bool HaveLastMousePosition;
 	ResourceHandle CurrentAnimationHandle;
 	struct ModelRenderData ModelRenderData;
-	struct SkeletonRenderData SkeletonRenderData;
 	struct BaseTransform BaseTransform;
 	Array Cameras;
 	unsigned CurrentCameraIndex;
@@ -33,14 +31,18 @@ static struct
 		bool AutoFit;
 		bool Wireframe, ShowSkeleton;
 		} Options;
-	//struct RenderScene RenderScene;
+	struct RenderScene RenderScene;
 	} ModelViewerData = {0};
 
-//#define TEST_FILENAME MODEL_PATH "/GLTF/Character1/untitled.gltf"
-//#define TEST_FILENAME MODEL_PATH "/GLTF/buster_drone/busterDrone.gltf"
-//#define TEST_FILENAME "/home/jpincho/Programming/External/Intel Models/main_sponza/NewSponza_Main_glTF_003.gltf"
-#define TEST_FILENAME "/home/jpincho/Programming/External/Cathedral/TutorialCathedral.fbx"
+const char *TestFilenames[] = {MODEL_PATH "/GLTF/Character1/untitled.gltf",
+                               MODEL_PATH "/GLTF/buster_drone/busterDrone.gltf",
+                               MODEL_PATH "/Intel Models/main_sponza/NewSponza_Main_glTF_003.gltf",
+                               MODEL_PATH "/Cathedral/TutorialCathedral.fbx",
+                              };
+const unsigned TestFilenameCount = sizeof ( TestFilenames ) / sizeof ( char* );
+int CurrentFilenameIndex;
 
+static void UnloadScene ( void );
 static bool LoadScene ( const char *Filename );
 static void AutoFit ( void );
 
@@ -54,7 +56,10 @@ static void ResetCurrentCamera ( void )
 	if ( ( ModelViewerData.CurrentCameraIndex == ModelViewerData.Cameras.Count - 1 ) && ( ModelViewerData.Options.AutoFit ) )
 		AutoFit();
 	else
+		{
+		RenderScene_SetBaseTransform ( &ModelViewerData.RenderScene, &ModelViewerData.BaseTransform, 1.0f );
 		UpdateModelRenderDataWithTransform ( &ModelViewerData.ModelRenderData, &ModelViewerData.BaseTransform, 1.0f );
+		}
 	}
 
 static bool ClientAreaAspectRatio ( float *AspectRatio )
@@ -81,7 +86,7 @@ static void AddDefaultCamera ( void )
 	NewCameraDescriptor.PerspectiveParameters.Far = 1000.0f;
 	NewCameraDescriptor.PerspectiveParameters.FOV = MATH_PI_2;
 	NewCameraDescriptor.CameraName = strdup ( "Default camera" );
-	Array_PushBack ( &ModelViewerData.Cameras, &NewCameraDescriptor );
+	Array_AddAtEnd ( &ModelViewerData.Cameras, &NewCameraDescriptor );
 	}
 
 static void SetCurrentCameraIndex ( const unsigned Index )
@@ -93,26 +98,6 @@ static void SetCurrentCameraIndex ( const unsigned Index )
 	struct CameraDescriptor *CurrentCamera = ( struct CameraDescriptor* ) Array_GetPointerToElement ( &ModelViewerData.Cameras, ModelViewerData.CurrentCameraIndex );
 	LOG_DEBUG ( "Camera set to index %u ('%s')", ModelViewerData.CurrentCameraIndex, CurrentCamera->CameraName != NULL ? CurrentCamera->CameraName : "" );
 	ResetCurrentCamera();
-	}
-
-static void ToggleWireframe ( void )
-	{
-	ModelViewerData.Options.Wireframe = !ModelViewerData.Options.Wireframe;
-	for ( unsigned Index = 0; Index < ModelViewerData.ModelRenderData.MeshRenderDataCount; ++Index )
-		{
-		crRenderCommand *Command = &ModelViewerData.ModelRenderData.MeshRenderData[Index].Command;
-		if ( ModelViewerData.Options.Wireframe )
-			Command->State.PolygonMode.State = crPolygonMode_Line;
-		else
-			Command->State.PolygonMode.State = crPolygonMode_Fill;
-		}
-	LOG_DEBUG ( "Wireframe: %d", ModelViewerData.Options.Wireframe );
-	}
-
-static void ToggleSkeleton ( void )
-	{
-	ModelViewerData.Options.ShowSkeleton = !ModelViewerData.Options.ShowSkeleton;
-	LOG_DEBUG ( "ShowSkeleton: %d", ModelViewerData.Options.ShowSkeleton );
 	}
 
 static void ToggleAutoFit ( void )
@@ -129,14 +114,14 @@ static void AutoFit ( void )
 	{
 	float Scale = 1.0f;
 	AdjustToFit ( ModelViewerData.ModelRenderData.OriginalModelData->AABBox, &ModelViewerData.MainCamera, &Scale );
-	UpdateModelRenderDataWithTransform ( &ModelViewerData.ModelRenderData, &ModelViewerData.BaseTransform, Scale );
+	RenderScene_SetBaseTransform ( &ModelViewerData.RenderScene, &ModelViewerData.BaseTransform, Scale );
 	LOG_DEBUG ( "While autofitting, scale set to %.02f, camera moved to %f %f %f", Scale, ModelViewerData.MainCamera.Transform.Position.x, ModelViewerData.MainCamera.Transform.Position.y, ModelViewerData.MainCamera.Transform.Position.z );
 	}
 
 static void KeyStateChanged_Callback ( const crWindowHandle Handle, const crKeyCode KeyCode, const bool State )
 	{
 	static bool LeftCtrlPressed = false, RightCtrlPressed = false;
-	static bool OPressed = false, F1Pressed = false, F2Pressed = false, F3Pressed = false;
+	static bool OPressed = false, F1Pressed = false, F2Pressed = false, F3Pressed = false, F12Pressed = false;
 
 	edSendKeyStateChangedEvent ( Handle, KeyCode, State );
 	switch ( KeyCode )
@@ -149,14 +134,22 @@ static void KeyStateChanged_Callback ( const crWindowHandle Handle, const crKeyC
 		case crKeyCode_F1:
 			{
 			if ( ( State == true ) && ( F1Pressed == false ) )
-				ToggleWireframe();
+				{
+				struct RenderSceneOptions Options = RenderScene_GetOptions ( &ModelViewerData.RenderScene );
+				Options.Wireframe = !Options.Wireframe;
+				RenderScene_SetOptions ( &ModelViewerData.RenderScene, Options );
+				}
 			F1Pressed = State;
 			break;
 			}
 		case crKeyCode_F2:
 			{
 			if ( ( State == true ) && ( F2Pressed == false ) )
-				ToggleSkeleton();
+				{
+				struct RenderSceneOptions Options = RenderScene_GetOptions ( &ModelViewerData.RenderScene );
+				Options.Skeleton = !Options.Skeleton;
+				RenderScene_SetOptions ( &ModelViewerData.RenderScene, Options );
+				}
 			F2Pressed = State;
 			break;
 			}
@@ -171,6 +164,19 @@ static void KeyStateChanged_Callback ( const crWindowHandle Handle, const crKeyC
 			{
 			if ( ( State == true ) && ( ModelViewerData.Cameras.Count != 0 ) )
 				ToggleAutoFit();
+			break;
+			}
+		case crKeyCode_F12:
+			{
+			if ( ( State == true ) && ( F12Pressed == false ) && ( TestFilenameCount != 0 ) )
+				{
+				UnloadScene();
+				CurrentFilenameIndex++;
+				CurrentFilenameIndex %= TestFilenameCount;
+				if ( LoadScene ( TestFilenames[CurrentFilenameIndex] ) == false )
+					LOG_ERROR ( "Unable to load model" );
+				}
+			F12Pressed = State;
 			break;
 			}
 		case crKeyCode_LeftControl:
@@ -237,13 +243,17 @@ static void MouseMoved_Callback ( const crWindowHandle Handle, const ivec2 NewPo
 
 static void WindowResized_Callback ( const crWindowHandle Handle, const uvec2 NewSize )
 	{
+	UNUSED ( NewSize );
+	uvec2 ClientAreaDimensions;
+	crGetWindowClientAreaDimensions ( Handle, &ClientAreaDimensions );
+
+	if ( ( ClientAreaDimensions.x == 0 ) || ( ClientAreaDimensions.y == 0 ) )
+		return;
 	if ( ModelViewerData.MainWindowFramebuffer != NULL )
 		{
 		crDeleteFramebuffer ( ModelViewerData.MainWindowFramebuffer );
 		ModelViewerData.MainWindowFramebuffer = NULL;
 		}
-	uvec2 ClientAreaDimensions;
-	crGetWindowClientAreaDimensions ( Handle, &ClientAreaDimensions );
 	crFramebufferDescriptor FramebufferDescriptor = { 0 };
 	FramebufferDescriptor.ColorAttachments = 1;
 	FramebufferDescriptor.ColorAttachmentFormat = crPixelFormat_RedGreenBlueAlpha8888;
@@ -313,8 +323,8 @@ static bool InitializeRenderer ( void )
 static void UnloadScene ( void )
 	{
 	LOG_DEBUG ( "Unloading scene" );
+	RenderScene_Destroy ( &ModelViewerData.RenderScene );
 	ResourceHub_DestroyAll();
-	DestroySkeletonRenderData ( &ModelViewerData.SkeletonRenderData );
 	DestroyModelRenderData ( &ModelViewerData.ModelRenderData );
 	ModelViewerData.CurrentAnimationHandle = ResourceHandle_Invalid;
 	Array_Destroy ( &ModelViewerData.Cameras );
@@ -371,7 +381,7 @@ static bool LoadScene ( const char *Filename )
 				goto OnError;
 			for ( unsigned Index = 0; Index < CurrentDescriptor->CameraCount; ++Index )
 				{
-				Array_PushBack ( &ModelViewerData.Cameras, &CurrentDescriptor->Cameras[Index] );
+				Array_AddAtEnd ( &ModelViewerData.Cameras, &CurrentDescriptor->Cameras[Index] );
 				}
 			}
 
@@ -407,8 +417,8 @@ static bool LoadScene ( const char *Filename )
 		}
 
 	Array_Destroy ( &DescriptorArray );
-
 	LOG_DEBUG ( "Model loaded" );
+
 	const struct ModelData *ModelData = ResourceHub_GetModelData ( ModelResourceHandle );
 	if ( ModelData == NULL )
 		{
@@ -420,8 +430,10 @@ static bool LoadScene ( const char *Filename )
 		LOG_ERROR ( "Unable to build model render data" );
 		goto OnError;
 		}
+	LOG_DEBUG ( "Model data built" );
 
 	// Set window aspect ratio for all cameras
+	LOG_DEBUG ( "Configuring cameras" );
 	AddDefaultCamera();
 	float AspectRatio = 0.0f;
 	if ( ClientAreaAspectRatio ( &AspectRatio ) )
@@ -434,19 +446,31 @@ static bool LoadScene ( const char *Filename )
 		}
 	SetCurrentCameraIndex ( 0 );
 
+	// Form the scene
+	LOG_DEBUG ( "Setting up the scene" );
+	RenderScene_SetNodeTree ( &ModelViewerData.RenderScene, &ModelData->NodeTree );
+	RenderScene_SetCamera ( &ModelViewerData.RenderScene, &ModelViewerData.MainCamera );
+	const struct ModelDescriptor *ModelDescriptor = ResourceHub_GetModelDescriptor ( ModelResourceHandle );
+	ModelViewerData.RenderScene.Camera = &ModelViewerData.MainCamera;
+	for ( unsigned PairIndex = 0; PairIndex < ModelData->MeshNodePairCount; ++PairIndex )
+		{
+		ResourceHandle MeshHandle = ResourceHub_FindResource ( ResourceType_Mesh, ModelDescriptor->Meshes[ModelData->MeshNodePairs[PairIndex].MeshIndex].MeshName );
+		ASSERT_FAIL ( MeshHandle != ResourceHandle_Invalid );
+		const struct MeshData *MeshData = ResourceHub_GetMeshData ( MeshHandle );
+		ASSERT_FAIL ( MeshData != NULL );
+		RenderScene_AddMesh ( &ModelViewerData.RenderScene, ModelData->MeshNodePairs[PairIndex].NodeIndex, MeshData );
+		}
+
+	LOG_DEBUG ( "Setting animation" );
 	ModelViewerData.CurrentAnimationHandle = ResourceHub_GetResourceByTypeAndIndex ( ResourceType_Animation, 0 );
 	if ( ModelViewerData.CurrentAnimationHandle != ResourceHandle_Invalid )
 		{
-		if ( SetModelRenderDataAnimation ( &ModelViewerData.ModelRenderData, ResourceHub_GetAnimationDescriptor ( ModelViewerData.CurrentAnimationHandle ) ) == false )
-			{
-			LOG_ERROR ( "Animation is not compatible with this model" );
-			ModelViewerData.CurrentAnimationHandle = ResourceHandle_Invalid;
-			}
+		struct AnimationDescriptor *AnimationDescriptor = ResourceHub_GetAnimationDescriptor ( ModelViewerData.CurrentAnimationHandle );
+		if ( AnimationDescriptor == NULL )
+			goto OnError;
+		RenderScene_SetAnimation ( &ModelViewerData.RenderScene, AnimationDescriptor );
 		}
 
-	BuildSkeletonRenderData ( &ModelViewerData.SkeletonRenderData, &ModelViewerData.ModelRenderData );
-	UpdateSkeletonRenderDataWithCamera ( &ModelViewerData.SkeletonRenderData, &ModelViewerData.MainCamera );
-	UpdateModelRenderDataWithCamera ( &ModelViewerData.ModelRenderData, &ModelViewerData.MainCamera );
 	return true;
 
 OnError:
@@ -465,7 +489,8 @@ int main ( int argc, char *argv[] )
 	math_vec3_set ( &ModelViewerData.BaseTransform.Position, 0.0f, 0.0f, 0.0f );
 	ModelViewerData.BaseTransform.Orientation = MATH_QUAT_IDENTITY;
 	ModelViewerData.Options.AutoFit = true;
-	UpdateCachedValues ( &ModelViewerData.BaseTransform );
+	BaseTransform_UpdateCachedValues ( &ModelViewerData.BaseTransform );
+	RenderScene_Initialize ( &ModelViewerData.RenderScene );
 
 	if ( InitializeRenderer() == false )
 		return -1;
@@ -473,7 +498,8 @@ int main ( int argc, char *argv[] )
 	if ( cuiInitializeWithArgs ( argc, argv ) == false )
 		return -1;
 
-	if ( LoadScene ( TEST_FILENAME ) == false )
+
+	if ( LoadScene ( TestFilenames[CurrentFilenameIndex] ) == false )
 		return -1;
 
 	CameraInput_Initialize ( &ModelViewerData.MainCamera );
@@ -493,43 +519,57 @@ int main ( int argc, char *argv[] )
 
 		CameraInput_ProcessCameraMovement ( TimeDelta );
 
+		/*
+				if ( ModelViewerData.MainCamera.Transform.CachedValues.Dirty )
+					{
+					UpdateCameraMatrices ( &ModelViewerData.MainCamera );
+					ModelViewerData.ForceRenderCommandUpdate = true;
+					}
+
+				if ( ModelViewerData.CurrentAnimationHandle != ResourceHandle_Invalid )
+					{
+					UpdateModelRenderDataWithAnimationTime ( &ModelViewerData.ModelRenderData, TotalDelta );
+					}
+
+				// Updating rendering data, if needed
+				if ( ModelViewerData.ForceRenderCommandUpdate )
+					{
+					UpdateModelRenderDataWithCamera ( &ModelViewerData.ModelRenderData, &ModelViewerData.MainCamera );
+					ModelViewerData.ForceRenderCommandUpdate = false;
+					}
+
+				// Actually rendering the frame
+				char TempString[256];
+				snprintf ( TempString, 256, "%f %f %f", ModelViewerData.MainCamera.Transform.Position.x, ModelViewerData.MainCamera.Transform.Position.y, ModelViewerData.MainCamera.Transform.Position.z );
+				crSetWindowTitle ( crGetMainWindowHandle(), TempString );
+
+				crStartRenderToWindow ( crGetMainWindowHandle() );
+				crClearFramebufferWithDefaultValues ( ModelViewerData.MainWindowFramebuffer );
+				RenderModel ( &ModelViewerData.ModelRenderData );
+		*/
 		if ( ModelViewerData.MainCamera.Transform.CachedValues.Dirty )
 			{
 			UpdateCameraMatrices ( &ModelViewerData.MainCamera );
 			ModelViewerData.ForceRenderCommandUpdate = true;
+			char TempString[256];
+			snprintf ( TempString, 256, "%f %f %f", ModelViewerData.MainCamera.Transform.Position.x, ModelViewerData.MainCamera.Transform.Position.y, ModelViewerData.MainCamera.Transform.Position.z );
+			crSetWindowTitle ( crGetMainWindowHandle(), TempString );
 			}
 
 		if ( ModelViewerData.CurrentAnimationHandle != ResourceHandle_Invalid )
 			{
-			UpdateModelRenderDataWithAnimationTime ( &ModelViewerData.ModelRenderData, TotalDelta );
+			RenderScene_UpdateAnimationTime ( &ModelViewerData.RenderScene, TotalDelta );
 			}
-
-		// Updating rendering data, if needed
-		if ( ModelViewerData.ForceRenderCommandUpdate )
-			{
-			UpdateModelRenderDataWithCamera ( &ModelViewerData.ModelRenderData, &ModelViewerData.MainCamera );
-			UpdateSkeletonRenderDataWithCamera ( &ModelViewerData.SkeletonRenderData, &ModelViewerData.MainCamera );
-			ModelViewerData.ForceRenderCommandUpdate = false;
-			}
-		if ( ModelViewerData.Options.ShowSkeleton )
-			UpdateSkeletonRenderData ( &ModelViewerData.SkeletonRenderData );
-
-		// Actually rendering the frame
-		char TempString[256];
-		snprintf ( TempString, 256, "%f %f %f", ModelViewerData.MainCamera.Transform.Position.x, ModelViewerData.MainCamera.Transform.Position.y, ModelViewerData.MainCamera.Transform.Position.z );
-		crSetWindowTitle ( crGetMainWindowHandle(), TempString );
-
 		crStartRenderToWindow ( crGetMainWindowHandle() );
 		crClearFramebufferWithDefaultValues ( ModelViewerData.MainWindowFramebuffer );
-		RenderModel ( &ModelViewerData.ModelRenderData );
-		if ( ModelViewerData.Options.ShowSkeleton )
-			RenderSkeleton ( &ModelViewerData.SkeletonRenderData );
+		RenderScene_Render ( &ModelViewerData.RenderScene );
 
 		crDisplayFramebuffer ( ModelViewerData.MainWindowFramebuffer, crGetMainWindowHandle() );
 		crDisplayWindow ( crGetMainWindowHandle() );
 		crUpdateWindows();
 		}
 
+	RenderScene_Destroy ( &ModelViewerData.RenderScene );
 	UnloadScene();
 	return 0;
 	}

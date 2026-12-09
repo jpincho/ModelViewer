@@ -145,23 +145,33 @@ bool IsAnimationCompatibleWithNodeTree ( const struct AnimationDescriptor *Anima
 	return MatchingNodes > 0;
 	}
 
-bool SetupAnimator ( struct AnimatorData *Animator, const struct AnimationDescriptor *Animation, const struct NodeTree *NodeTree )
+bool Animator_Setup ( struct AnimatorData *Animator, const struct AnimationDescriptor *Animation, const struct NodeTree *NodeTree )
 	{
 	if ( IsAnimationCompatibleWithNodeTree ( Animation, NodeTree ) == false )
 		{
 		LOG_ERROR ( "Animation '%s' has no nodes in common with node tree", Animation->AnimationName );
 		return false;
 		}
-	FreeAnimator ( Animator );
+	Animator_Destroy ( Animator );
 
 	Animator->CurrentTime = 0.0f;
 	Animator->InputData.NodeTree = NodeTree;
 
 	Animator->OutputData.NodeMatrices = calloc ( Animator->InputData.NodeTree->NodeCount, sizeof ( mat4 ) );
+	if ( Animator->OutputData.NodeMatrices == NULL )
+		{
+		Animator_Destroy ( Animator );
+		return false;
+		}
 	for ( unsigned Index = 0; Index < Animator->InputData.NodeTree->NodeCount; ++Index )
 		math_mat4_set_identity_matrix ( &Animator->OutputData.NodeMatrices[Index] );
 
 	Animator->OutputData.NodeToTrack = calloc ( Animator->InputData.NodeTree->NodeCount, sizeof ( int ) );
+	if ( Animator->OutputData.NodeToTrack == NULL )
+		{
+		Animator_Destroy ( Animator );
+		return false;
+		}
 	Animator->InputData.Animation = Animation;
 
 	for ( unsigned NodeIndex = 0; NodeIndex < Animator->InputData.NodeTree->NodeCount; ++NodeIndex )
@@ -173,7 +183,7 @@ bool SetupAnimator ( struct AnimatorData *Animator, const struct AnimationDescri
 	return true;
 	}
 
-void SetTime ( struct AnimatorData *Animator, const float Time )
+void Animator_SetTime ( struct AnimatorData *Animator, const float Time )
 	{
 	if ( Animator->InputData.Animation->Duration < 0.0f )
 		return;
@@ -185,14 +195,14 @@ void SetTime ( struct AnimatorData *Animator, const float Time )
 	ApplyAnimationToNode ( Animator, Animator->CurrentTime, 0, MATH_MAT4_IDENTITY );
 	}
 
-void FreeAnimator ( struct AnimatorData *Animator )
+void Animator_Destroy ( struct AnimatorData *Animator )
 	{
 	SAFE_DEL_C ( Animator->OutputData.NodeMatrices );
 	SAFE_DEL_C ( Animator->OutputData.NodeToTrack );
 	memset ( Animator, 0, sizeof ( struct AnimatorData ) );
 	}
 
-unsigned FillBoneMatricesWithAnimator ( const struct AnimatorData *Animator, mat4 *BoneMatrices, const unsigned BoneMatrixCount, const struct MeshBone *Bones, const unsigned BoneCount, const mat4 MeshWorld )
+unsigned Animator_FillBoneMatrices ( const struct AnimatorData *Animator, mat4 *BoneMatrices, const unsigned BoneMatrixCount, const struct MeshBone *Bones, const unsigned BoneCount, const mat4 MeshWorld )
 	{
 	for ( unsigned Index = 0; Index < BoneMatrixCount; ++Index )
 		math_mat4_set_identity_matrix ( BoneMatrices + Index );

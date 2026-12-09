@@ -405,7 +405,11 @@ static bool LoadAssimpMesh ( const struct aiMesh *AssimpMesh, struct MeshDescrip
 		if ( AssimpMesh->mFaces[FaceIndex].mNumIndices != VerticesPerFace )
 			return false;
 		for ( unsigned VertexIndex = 0; VertexIndex < VerticesPerFace; ++VertexIndex )
+			{
+			if ( AssimpMesh->mFaces[FaceIndex].mIndices[VertexIndex] >= AssimpMesh->mNumVertices )
+				return false;
 			Descriptor->Indices[ArrayIndex++] = AssimpMesh->mFaces[FaceIndex].mIndices[VertexIndex];
+			}
 		}
 
 	if ( AssimpMesh->mNumBones != 0 )
