@@ -26,10 +26,10 @@ static unsigned FindNodeTrackKeyForTime ( const NodeTrackKey *Keys, const unsign
 	return KeyCount;
 	}
 
-static vec3 GetInterpolatedPosition ( const NodeTrack AnimationTrack, const float TimeStamp )
+static vec3 GetInterpolatedPosition ( const NodeTrack AnimationTrack, const float TimeStamp, const vec3 Default )
 	{
 	if ( AnimationTrack.PositionCount == 0 )
-		return MATH_VEC3_ZERO;
+		return Default;
 	if ( AnimationTrack.PositionCount == 1 )
 		return AnimationTrack.Positions[0].Vec3Value;
 
@@ -50,10 +50,10 @@ static vec3 GetInterpolatedPosition ( const NodeTrack AnimationTrack, const floa
 	return FinalPosition;
 	}
 
-static quat GetInterpolatedRotation ( const NodeTrack AnimationTrack, const float TimeStamp )
+static quat GetInterpolatedRotation ( const NodeTrack AnimationTrack, const float TimeStamp, const quat Default )
 	{
 	if ( AnimationTrack.RotationCount == 0 )
-		return MATH_QUAT_IDENTITY;
+		return Default;
 	if ( AnimationTrack.RotationCount == 1 )
 		return AnimationTrack.Rotations[0].QuatValue;
 
@@ -74,10 +74,10 @@ static quat GetInterpolatedRotation ( const NodeTrack AnimationTrack, const floa
 	return FinalRotation;
 	}
 
-static vec3 GetInterpolatedScale ( const NodeTrack AnimationTrack, const float TimeStamp )
+static vec3 GetInterpolatedScale ( const NodeTrack AnimationTrack, const float TimeStamp, const vec3 Default )
 	{
 	if ( AnimationTrack.ScaleCount == 0 )
-		return MATH_VEC3_ONE;
+		return Default;
 	if ( AnimationTrack.ScaleCount == 1 )
 		return AnimationTrack.Scales[0].Vec3Value;
 
@@ -106,9 +106,9 @@ static void ApplyAnimationToNode ( struct AnimatorData *Animator, const float Ti
 	int NodeTrackIndex = Animator->OutputData.NodeToTrack[NodeIndex];
 	if ( NodeTrackIndex != -1 )
 		{
-		vec3 Position = GetInterpolatedPosition ( Animator->InputData.Animation->NodeTracks[NodeTrackIndex], Ticks );
-		vec3 Scale = GetInterpolatedScale ( Animator->InputData.Animation->NodeTracks[NodeTrackIndex], Ticks );
-		quat Rotation = GetInterpolatedRotation ( Animator->InputData.Animation->NodeTracks[NodeTrackIndex], Ticks );
+		vec3 Position = GetInterpolatedPosition ( Animator->InputData.Animation->NodeTracks[NodeTrackIndex], Ticks, Animator->InputData.NodeTree->Nodes[NodeIndex].DefaultTranslation );
+		vec3 Scale = GetInterpolatedScale ( Animator->InputData.Animation->NodeTracks[NodeTrackIndex], Ticks, Animator->InputData.NodeTree->Nodes[NodeIndex].DefaultScale );
+		quat Rotation = GetInterpolatedRotation ( Animator->InputData.Animation->NodeTracks[NodeTrackIndex], Ticks, Animator->InputData.NodeTree->Nodes[NodeIndex].DefaultOrientation );
 		// Calculate new transformation matrix according to the values from the animation
 		math_compose_local_matrix ( &CurrentNodeTransform, Position, Rotation, Scale );
 		}

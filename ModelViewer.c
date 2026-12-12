@@ -252,7 +252,7 @@ static void WindowResized_Callback ( const crWindowHandle Handle, const uvec2 Ne
 	if ( ModelViewerData.MainWindowFramebuffer != NULL )
 		{
 		crDeleteFramebuffer ( ModelViewerData.MainWindowFramebuffer );
-		ModelViewerData.MainWindowFramebuffer = NULL;
+		ModelViewerData.MainWindowFramebuffer = crFramebufferHandle_Invalid;
 		}
 	crFramebufferDescriptor FramebufferDescriptor = { 0 };
 	FramebufferDescriptor.ColorAttachments = 1;
@@ -264,6 +264,7 @@ static void WindowResized_Callback ( const crWindowHandle Handle, const uvec2 Ne
 	math_vec4_set ( &FramebufferDescriptor.ClearColor, 0.0f, 0.0f, 0.0f, 1.0f );
 
 	ModelViewerData.MainWindowFramebuffer = crCreateFramebuffer ( FramebufferDescriptor );
+	ASSERT_FAIL ( ModelViewerData.MainWindowFramebuffer != crFramebufferHandle_Invalid );
 	if ( ( ClientAreaDimensions.x != 0 ) && ( ClientAreaDimensions.y != 0 ) )
 		{
 		float AspectRatio = ( float ) ClientAreaDimensions.x / ( float ) ClientAreaDimensions.y;
@@ -369,7 +370,7 @@ static bool LoadScene ( const char *Filename )
 	NewModelDescriptor.MeshNodePairCount = Descriptor->MeshNodePairCount;
 	CalculateModelDescriptorAABB ( &NewModelDescriptor );
 	ResourceHandle ModelResourceHandle = ResourceHub_CreateEntry ( ResourceType_Model, Descriptor->Filename );
-	assert ( ModelResourceHandle != ResourceHandle_Invalid );
+	ASSERT_FAIL ( ModelResourceHandle != ResourceHandle_Invalid );
 	ResourceHub_SetModelDescriptor ( ModelResourceHandle, &NewModelDescriptor );
 
 	for ( unsigned DataFileIndex = 0; DataFileIndex < DescriptorArray.Count; ++DataFileIndex )
@@ -388,28 +389,28 @@ static bool LoadScene ( const char *Filename )
 		for ( unsigned Index = 0; Index < CurrentDescriptor->TextureCount; ++Index )
 			{
 			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Texture, CurrentDescriptor->Textures[Index].TextureName );
-			assert ( NewResource != ResourceHandle_Invalid );
+			ASSERT_FAIL ( NewResource != ResourceHandle_Invalid );
 			ResourceHub_SetTextureDescriptor ( NewResource, &CurrentDescriptor->Textures[Index] );
 			}
 
 		for ( unsigned Index = 0; Index < CurrentDescriptor->MaterialCount; ++Index )
 			{
 			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Material, CurrentDescriptor->Materials[Index].MaterialName );
-			assert ( NewResource != ResourceHandle_Invalid );
+			ASSERT_FAIL ( NewResource != ResourceHandle_Invalid );
 			ResourceHub_SetMaterialDescriptor ( NewResource, &CurrentDescriptor->Materials[Index] );
 			}
 
 		for ( unsigned Index = 0; Index < CurrentDescriptor->MeshCount; ++Index )
 			{
 			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Mesh, CurrentDescriptor->Meshes[Index].MeshName );
-			assert ( NewResource != ResourceHandle_Invalid );
+			ASSERT_FAIL ( NewResource != ResourceHandle_Invalid );
 			ResourceHub_SetMeshDescriptor ( NewResource, &CurrentDescriptor->Meshes[Index] );
 			}
 
 		for ( unsigned Index = 0; Index < CurrentDescriptor->AnimationCount; ++Index )
 			{
 			ResourceHandle NewResource = ResourceHub_CreateEntry ( ResourceType_Animation, CurrentDescriptor->Animations[Index].AnimationName );
-			assert ( NewResource != ResourceHandle_Invalid );
+			ASSERT_FAIL ( NewResource != ResourceHandle_Invalid );
 			ResourceHub_SetAnimationDescriptor ( NewResource, &CurrentDescriptor->Animations[Index] );
 			}
 

@@ -334,6 +334,6 @@ void AdjustToFit ( const struct AABB BBox, struct CameraData *Camera, float *Sca
 
 unsigned RoundUpToNearestMultiple ( const unsigned Number, const unsigned Multiple )
 	{
-	assert ( Multiple );
+	ASSERT_FAIL ( Multiple );
 	return ( ( Number + Multiple - 1 ) / Multiple ) * Multiple;
 	}

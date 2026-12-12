@@ -195,6 +195,10 @@ static unsigned LoadAssimpNode ( struct NodeTree *NodeTree, const int ParentInde
 	NodeTree->Nodes[NewIndex].NodeName = strdup ( CurrentAssimpNode->mName.data );
 	NodeTree->Nodes[NewIndex].ParentNode = ParentIndex;
 	Translate_aiMatrix4x4 ( CurrentAssimpNode->mTransformation, &NodeTree->Nodes[NewIndex].DefaultTransformationMatrix );
+	math_decompose_local_matrix ( NodeTree->Nodes[NewIndex].DefaultTransformationMatrix,
+	                              &NodeTree->Nodes[NewIndex].DefaultTranslation,
+	                              &NodeTree->Nodes[NewIndex].DefaultOrientation,
+	                              &NodeTree->Nodes[NewIndex].DefaultScale );
 	for ( unsigned MeshIndex = 0; MeshIndex < CurrentAssimpNode->mNumMeshes; ++MeshIndex )
 		{
 		Pairs[*PairCount].NodeIndex = NewIndex;
