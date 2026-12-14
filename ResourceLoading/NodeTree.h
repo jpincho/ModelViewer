@@ -7,6 +7,9 @@ struct TreeNode
 	{
 	char *NodeName;
 	mat4 DefaultTransformationMatrix;
+	vec3 DefaultTranslation;
+	quat DefaultOrientation;
+	vec3 DefaultScale;
 	int *ChildNodes;
 	unsigned ChildNodeCount;
 	int ParentNode;

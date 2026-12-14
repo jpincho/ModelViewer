@@ -212,7 +212,7 @@ bool LoadModelFile ( const char *Filename, Array *DescriptorArray )
 	if ( ModelFileData == NULL )
 		return false;
 
-	if ( Array_PushBack ( DescriptorArray, ModelFileData ) == false )
+	if ( Array_AddAtEnd ( DescriptorArray, ModelFileData ) == false )
 		goto OnError;
 
 	char FullTexturePath[1024];
@@ -294,7 +294,7 @@ bool LoadModelFile ( const char *Filename, Array *DescriptorArray )
 					TextureFileData->Textures[TextureIndex].TextureName = strdup ( MaterialTextureName );
 				}
 			// Add this texture to the descriptor array
-			if ( Array_PushBack ( DescriptorArray, TextureFileData ) == false )
+			if ( Array_AddAtEnd ( DescriptorArray, TextureFileData ) == false )
 				{
 				DestroyDataFileContentDescriptor ( TextureFileData );
 				free ( TextureFileData );
@@ -334,6 +334,6 @@ void AdjustToFit ( const struct AABB BBox, struct CameraData *Camera, float *Sca
 
 unsigned RoundUpToNearestMultiple ( const unsigned Number, const unsigned Multiple )
 	{
-	assert ( Multiple );
+	ASSERT_FAIL ( Multiple );
 	return ( ( Number + Multiple - 1 ) / Multiple ) * Multiple;
 	}

@@ -116,14 +116,14 @@ bool ResourceHub_DestroyEntry ( const ResourceHandle EntryHandle )
 		case ResourceType_Mesh:
 			{
 			DestroyMeshDescriptor ( &EntryData->MeshResource.Descriptor );
-			if ( EntryData->Built == true )
+			//if ( EntryData->Built == true )// Maybe I can remove this, so that a failed resource build actually destroys the leftovers
 				DestroyMeshData ( &EntryData->MeshResource.Data );
 			break;
 			}
 		case ResourceType_Model:
 			{
 			DestroyModelDescriptor ( &EntryData->ModelResource.Descriptor );
-			if ( EntryData->Built == true )
+			//if ( EntryData->Built == true )// Maybe I can remove this, so that a failed resource build actually destroys the leftovers
 				DestroyModelData ( &EntryData->ModelResource.Data );
 			break;
 			}
@@ -458,6 +458,8 @@ bool ResourceHub_BuildResource ( const ResourceHandle EntryHandle )
 				}
 
 			EntryData->ModelResource.Data.Meshes = calloc ( EntryData->ModelResource.Descriptor.MeshCount, sizeof ( struct MeshData ) );
+			if ( EntryData->ModelResource.Data.Meshes == NULL )
+				return false;
 			for ( unsigned Index = 0; Index < EntryData->ModelResource.Descriptor.MeshCount; ++Index )
 				{
 				ResourceHandle ResourceHandle = ResourceHub_FindResource ( ResourceType_Mesh, EntryData->ModelResource.Descriptor.Meshes[Index].MeshName );

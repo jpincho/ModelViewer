@@ -54,7 +54,7 @@ void UpdateCameraMatrices ( struct CameraData *Camera )
 	if ( Camera->Transform.CachedValues.Dirty == true )
 		{
 		// Update transform
-		UpdateCachedValues ( &Camera->Transform );
+		BaseTransform_UpdateCachedValues ( &Camera->Transform );
 
 		vec3 NegZAxis;
 		math_vec3_scale ( &NegZAxis, Camera->Transform.CachedValues.ZAxis, -1.0f );

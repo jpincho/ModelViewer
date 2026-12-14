@@ -1,6 +1,6 @@
 #include "BaseTransform.h"
 
-void UpdateCachedValues ( struct BaseTransform *Transform )
+void BaseTransform_UpdateCachedValues ( struct BaseTransform *Transform )
 	{
 	math_vec3_rotate_by_quat ( &Transform->CachedValues.ZAxis, MAKE_VEC3 ( 0.0f, 0.0f, 1.0f ), Transform->Orientation );
 	math_vec3_rotate_by_quat ( &Transform->CachedValues.YAxis, MAKE_VEC3 ( 0.0f, 1.0f, 0.0f ), Transform->Orientation );
@@ -15,21 +15,21 @@ void UpdateCachedValues ( struct BaseTransform *Transform )
 	Transform->CachedValues.Dirty = false;
 	}
 
-void SetOrientationFromAxisAngle ( struct BaseTransform *Transform, const vec3 NewAxis, const float NewAngle )
+void BaseTransform_SetOrientationFromAxisAngle ( struct BaseTransform *Transform, const vec3 NewAxis, const float NewAngle )
 	{
 	math_quat_from_axis_angle ( &Transform->Orientation, NewAxis, NewAngle );
 	math_quat_normalize ( &Transform->Orientation );
 	Transform->CachedValues.Dirty = true;
 	}
 
-void SetOrientationFromEulerAngles ( struct BaseTransform *Transform, const vec3 Angles )
+void BaseTransform_SetOrientationFromEulerAngles ( struct BaseTransform *Transform, const vec3 Angles )
 	{
 	math_quat_from_euler ( &Transform->Orientation, Angles );
 	math_quat_normalize ( &Transform->Orientation );
 	Transform->CachedValues.Dirty = true;
 	}
 
-void RotateAroundAxisAngle ( struct BaseTransform *Transform, const vec3 NewAxis, const float NewAngle )
+void BaseTransform_RotateAroundAxisAngle ( struct BaseTransform *Transform, const vec3 NewAxis, const float NewAngle )
 	{
 	quat Rotation;
 	math_quat_from_axis_angle ( &Rotation, NewAxis, NewAngle );
@@ -38,24 +38,24 @@ void RotateAroundAxisAngle ( struct BaseTransform *Transform, const vec3 NewAxis
 	Transform->CachedValues.Dirty = true;
 	}
 
-void Rotate ( struct BaseTransform *Transform, const quat Rotation )
+void BaseTransform_Rotate ( struct BaseTransform *Transform, const quat Rotation )
 	{
 	math_quat_multiply_by_quat ( &Transform->Orientation, Transform->Orientation, Rotation );
 	math_quat_normalize ( &Transform->Orientation );
 	Transform->CachedValues.Dirty = true;
 	}
 
-void GetTransformationMatrix ( struct BaseTransform *Transform, mat4 *Output )
+void BaseTransform_GetTransformationMatrix ( struct BaseTransform *Transform, mat4 *Output )
 	{
 	if ( Transform->CachedValues.Dirty == true )
-		UpdateCachedValues ( Transform );
+		BaseTransform_UpdateCachedValues ( Transform );
 	math_mat4_copy ( Output, Transform->CachedValues.TransformMatrix );
 	}
 
-void GetDirectionVectorsFromBaseTransformStruct ( struct BaseTransform *Transform, vec3 *XAxis, vec3 *YAxis, vec3 *ZAxis )
+void BaseTransform_GetDirectionVectors ( struct BaseTransform *Transform, vec3 *XAxis, vec3 *YAxis, vec3 *ZAxis )
 	{
 	if ( Transform->CachedValues.Dirty == true )
-		UpdateCachedValues ( Transform );
+		BaseTransform_UpdateCachedValues ( Transform );
 	/*
 		Front->x = 2 * (Transform->Orientation.x * Transform->Orientation.z + Transform->Orientation.w * Transform->Orientation.y);
 		Front->y = 2 * (Transform->Orientation.y * Transform->Orientation.z - Transform->Orientation.w * Transform->Orientation.x);

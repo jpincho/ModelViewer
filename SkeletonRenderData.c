@@ -99,13 +99,30 @@ End:
 	return ShaderHandle;
 	}
 
-bool BuildSkeletonRenderData ( struct SkeletonRenderData *RenderData, const struct ModelRenderData *InputModelRenderData )
+static bool BuildSkeletonRenderDataForNodeTree ( struct SkeletonRenderData *RenderData, const struct NodeTree *NodeTree, const struct ModelRenderData *ModelRenderData )
 	{
+	if ( RenderData == NULL )
+		{
+		LOG_ERROR ( "Cannot build skeleton render data without an output" );
+		return false;
+		}
 	DestroySkeletonRenderData ( RenderData );
+	math_mat4_set_identity_matrix ( &RenderData->InstanceMatrix );
 
 	// I need at least 2 nodes to make a bone
-	if ( InputModelRenderData->OriginalModelData->NodeTree.NodeCount < 2 )
+	if ( NodeTree == NULL )
+		{
+		LOG_ERROR ( "Cannot build skeleton render data without a node tree" );
+		return false;
+		}
+	if ( NodeTree->NodeCount < 2 )
 		return true;
+	if ( NodeTree->Nodes == NULL )
+		{
+		LOG_ERROR ( "Cannot build skeleton render data from an empty node tree" );
+		return false;
+		}
+
 	crShaderHandle SkeletonShader = BuildSkeletonShader();
 	if ( SkeletonShader == crShaderHandle_Invalid )
 		{
@@ -113,7 +130,7 @@ bool BuildSkeletonRenderData ( struct SkeletonRenderData *RenderData, const stru
 		return false;
 		}
 
-	const unsigned VertexCount = InputModelRenderData->OriginalModelData->NodeTree.NodeCount * 2;
+	const unsigned VertexCount = NodeTree->NodeCount * 2;
 	crShaderBufferDescriptor BufferDescriptor = { 0 };
 	BufferDescriptor.AccessType = crShaderBufferAccessType_Dynamic;
 	BufferDescriptor.BufferType = crShaderBufferType_Array;
@@ -155,8 +172,30 @@ bool BuildSkeletonRenderData ( struct SkeletonRenderData *RenderData, const stru
 	RenderData->SkeletonCommand.State.DepthTest.Enabled = false;
 	RenderData->SkeletonCommand.State.Culling.Enabled = false;
 	RenderData->SkeletonPositions = Positions;
-	RenderData->ModelRenderData = InputModelRenderData;
+	RenderData->ModelRenderData = ModelRenderData;
+	RenderData->NodeTree = NodeTree;
+	RenderData->Animator = ModelRenderData != NULL ? &ModelRenderData->Animator : NULL;
 	return true;
+	}
+
+bool BuildSkeletonRenderDataFromNodeTree ( struct SkeletonRenderData *RenderData, const struct NodeTree *NodeTree )
+	{
+	return BuildSkeletonRenderDataForNodeTree ( RenderData, NodeTree, NULL );
+	}
+
+bool BuildSkeletonRenderData ( struct SkeletonRenderData *RenderData, const struct ModelRenderData *InputModelRenderData )
+	{
+	if ( ( InputModelRenderData == NULL ) || ( InputModelRenderData->OriginalModelData == NULL ) )
+		{
+		if ( RenderData != NULL )
+			DestroySkeletonRenderData ( RenderData );
+		LOG_ERROR ( "Cannot build skeleton render data without model data" );
+		return false;
+		}
+	const bool Result = BuildSkeletonRenderDataForNodeTree ( RenderData, &InputModelRenderData->OriginalModelData->NodeTree, InputModelRenderData );
+	if ( Result )
+		math_mat4_copy ( &RenderData->InstanceMatrix, InputModelRenderData->InstanceMatrix );
+	return Result;
 	}
 
 void UpdateSkeletonRenderDataWithCamera ( struct SkeletonRenderData *RenderData, const struct CameraData *Camera )
@@ -170,20 +209,21 @@ void UpdateSkeletonRenderDataWithCamera ( struct SkeletonRenderData *RenderData,
 
 void UpdateSkeletonRenderData ( struct SkeletonRenderData *RenderData )
 	{
-	if ( ( RenderData == NULL ) || ( RenderData->ModelRenderData == NULL ) || ( RenderData->SkeletonPositions == crShaderBufferHandle_Invalid ) )
+	if ( ( RenderData == NULL ) || ( RenderData->NodeTree == NULL ) || ( RenderData->SkeletonPositions == crShaderBufferHandle_Invalid ) )
 		return;
 
-	if ( ( RenderData->ModelRenderData->OriginalModelData == NULL ) || ( RenderData->ModelRenderData->OriginalModelData->NodeTree.NodeCount == 0 ) || ( RenderData->ModelRenderData->OriginalModelData->NodeTree.Nodes == NULL ) )
+	const struct NodeTree *NodeTree = RenderData->NodeTree;
+	if ( ( NodeTree->NodeCount == 0 ) || ( NodeTree->Nodes == NULL ) )
 		return;
-	const struct NodeTree *NodeTree = &RenderData->ModelRenderData->OriginalModelData->NodeTree;
 
 	mat4 *WorldMatrices = NULL;
-	const bool UseAnimatedNodes = ( RenderData->ModelRenderData->Animator.OutputData.NodeMatrices != NULL ) &&
-	                              ( RenderData->ModelRenderData->Animator.InputData.NodeTree != NULL ) &&
-	                              ( RenderData->ModelRenderData->Animator.InputData.NodeTree->NodeCount == NodeTree->NodeCount );
+	const bool UseAnimatedNodes = ( RenderData->Animator != NULL ) &&
+	                              ( RenderData->Animator->OutputData.NodeMatrices != NULL ) &&
+	                              ( RenderData->Animator->InputData.NodeTree != NULL ) &&
+	                              ( RenderData->Animator->InputData.NodeTree->NodeCount == NodeTree->NodeCount );
 	if ( UseAnimatedNodes )
 		{
-		WorldMatrices = RenderData->ModelRenderData->Animator.OutputData.NodeMatrices;
+		WorldMatrices = RenderData->Animator->OutputData.NodeMatrices;
 		}
 	else
 		{
@@ -219,7 +259,9 @@ void UpdateSkeletonRenderData ( struct SkeletonRenderData *RenderData )
 
 	RenderData->SkeletonCommand.StartVertex = 0;
 	RenderData->SkeletonCommand.VertexCount = Vertex;
-	crSetRenderCommandUniformMatrix4Value ( &RenderData->SkeletonCommand, crGetShaderUniformHandle ( RenderData->SkeletonCommand.Shader, "u_ModelMatrix" ), RenderData->ModelRenderData->InstanceMatrix );
+	if ( RenderData->ModelRenderData != NULL )
+		math_mat4_copy ( &RenderData->InstanceMatrix, RenderData->ModelRenderData->InstanceMatrix );
+	crSetRenderCommandUniformMatrix4Value ( &RenderData->SkeletonCommand, crGetShaderUniformHandle ( RenderData->SkeletonCommand.Shader, "u_ModelMatrix" ), RenderData->InstanceMatrix );
 	}
 
 void RenderSkeleton ( const struct SkeletonRenderData *RenderData )
